@@ -781,6 +781,12 @@ function renderWiggleEditor(root: HTMLElement) {
 	const slot = d.slot || "tail";
 	const defs = SEIDR_WIGGLE_DEFAULTS[slot];
 	const colorMode = d.colorMode || "snapshot";
+	const worn = wornOnWiggleSlot(d);
+	const canCapture = !!worn;
+	const captureDisabled = canCapture ? "" : ' disabled aria-disabled="true"';
+	const currentItemText = canCapture
+		? (worn!.description || worn!.assetName) + " [" + worn!.group + "]"
+		: "(none worn)";
 	wrap.innerHTML = [
 		'<div class="seidr-settings-field-row">',
 		'<span class="seidr-settings-field-label">Name</span>',
@@ -801,11 +807,17 @@ function renderWiggleEditor(root: HTMLElement) {
 		'<select id="seidr-wiggle-secondary">' + secondaryOptionsHtml(d) + "</select>",
 		"</div>",
 		counterpartHintHtml(d),
+		'<p class="seidr-settings-hint" style="margin-top:8px;"><b>Current ' + escapeHtml(slotLabel(slot)) +
+		" item:</b> " + escapeHtml(currentItemText) + "</p>",
 		'<div class="seidr-settings-row" style="margin-top:8px;gap:8px;display:flex;flex-wrap:wrap;">',
-		'<button type="button" class="seidr-act-btn" id="seidr-wiggle-capture-first">Capture first</button>',
-		'<button type="button" class="seidr-act-btn" id="seidr-wiggle-capture-second">Capture second</button>',
-		'<button type="button" class="seidr-act-btn" id="seidr-wiggle-automatch">Automatch</button>',
+		'<button type="button" class="seidr-act-btn" id="seidr-wiggle-capture-first"' + captureDisabled + ">Capture first</button>",
+		'<button type="button" class="seidr-act-btn" id="seidr-wiggle-capture-second"' + captureDisabled + ">Capture second</button>",
+		'<button type="button" class="seidr-act-btn" id="seidr-wiggle-automatch"' + captureDisabled + ">Automatch</button>",
 		"</div>",
+		(canCapture
+			? ""
+			: '<p class="seidr-settings-hint" style="color:#c45;">Capture is disabled until you wear a ' +
+			escapeHtml(slotLabel(slot).toLowerCase()) + " item.</p>"),
 		'<p class="seidr-settings-hint">Capture stores whatever you are wearing on this slot (pose and dye). Same item with another size/rotation/typed option, a different asset, or a different color is fine. Automatch: typed Top Left↔Top Right when available, else Echo mirror. <b>' +
 		escapeHtml(slotLabel(slot)) + " 1 / 2</b> next to Save equips that frame for 30s (press again to restore). Different colors per frame need <b>Snapshot</b>; Autoupdate dyes both from the worn item.</p>",
 		'<div class="seidr-settings-field-row" style="margin-top:8px;">',

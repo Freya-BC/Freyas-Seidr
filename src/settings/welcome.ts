@@ -9,6 +9,8 @@ import { seidrGetSettings, seidrSaveSettings } from "./storage";
 /** Sticky (Club removes LocalMessage only when Timeout > 0). */
 const WELCOME_MS = 0;
 const WELCOME_DEFER_MS = 400;
+// Temporary kill switch: hide welcome until "don't show again" persistence is reliable.
+const WELCOME_DISABLED = true;
 
 var seidrWelcomeHooked = false;
 var seidrWelcomeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -43,6 +45,7 @@ function seidrWelcomeHtml(): string {
 
 /** Attempt send now; no-op if not in a live room or already seen. */
 export function seidrMaybeSendWelcome(): void {
+	if (WELCOME_DISABLED) return;
 	try {
 		if (seidrGetSettings().welcomeLocalSeen) return;
 		if (!seidrInLiveChatRoom()) return;
@@ -56,6 +59,7 @@ export function seidrMaybeSendWelcome(): void {
 
 /** After room sync/load, wait briefly so TextChat exists, then welcome. */
 function seidrScheduleWelcome(): void {
+	if (WELCOME_DISABLED) return;
 	try {
 		if (seidrGetSettings().welcomeLocalSeen) return;
 	} catch (e) {
@@ -70,6 +74,7 @@ function seidrScheduleWelcome(): void {
 
 /** Hook room enter/sync so welcome appears in the next chatroom if we boot elsewhere. */
 export function seidrInstallWelcome(): void {
+	if (WELCOME_DISABLED) return;
 	if (seidrWelcomeHooked) return;
 	seidrWelcomeHooked = true;
 

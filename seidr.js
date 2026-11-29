@@ -1,4 +1,4 @@
-/* Seidr v2.2.20 — page-context IIFE. Dev gist / Pages / FUSAM sibling. */
+/* Seidr v2.2.24 — page-context IIFE. Dev gist / Pages / FUSAM sibling. */
 (function () {
 	"use strict";
 	if (window.__SeidrPageLoaded) return;
@@ -42,7 +42,7 @@
   window.Seidr = Seidr;
 
   // src/defaults.ts
-  Seidr.VERSION = "2.2.20";
+  Seidr.VERSION = "2.2.24";
   Seidr.FULL_NAME = "Seidr";
   Seidr.PREFIX = "Seidr_";
   Seidr.HIDDEN = "Seidr";
@@ -7295,12 +7295,6 @@
     { primary: "ElfEars", secondary: "ElfEars2", label: "Elf" },
     { primary: "MouseEars1", secondary: "MouseEars2", label: "Mouse" }
   ];
-  var EAR_STOCK_REMOVED = [
-    "WolfEars1",
-    "FoxEars1",
-    "PuppyEars1",
-    "Ears1"
-  ];
   function baseGroup(slot) {
     const meta = SEIDR_WIGGLE_SLOTS.find(function(s) {
       return s.id === slot;
@@ -7442,20 +7436,7 @@
     }
     return fixed;
   }
-  function pruneRemovedEarStock(bag) {
-    const before = bag.list.length;
-    bag.list = bag.list.filter(function(a) {
-      if (a.kind !== "wiggle" || a.slot !== "ear" || !a.primary) return true;
-      const name = seidrWiggleCanonicalName(a.primary.assetName);
-      for (let i = 0; i < EAR_STOCK_REMOVED.length; i++) {
-        if (seidrWiggleNameEquals(name, EAR_STOCK_REMOVED[i])) return false;
-      }
-      return true;
-    });
-    return before - bag.list.length;
-  }
   function seidrMergeStockWiggles(bag) {
-    const pruned = pruneRemovedEarStock(bag);
     const repaired = repairWiggleFrames(bag);
     const pairs = buildStockPairs();
     let added = 0;
@@ -7470,7 +7451,7 @@
       added++;
     }
     bag.nextId = nextId;
-    return { bag, added: added + pruned + (repaired > 0 ? repaired : 0) };
+    return { bag, added: added + (repaired > 0 ? repaired : 0) };
   }
 
   // src/animations/store.ts
@@ -7494,7 +7475,14 @@
   }
   function seidrSaveAnimationsBag(bag) {
     const normalized = seidrNormalizeAnimationsBag(bag);
-    return seidrSaveSettings({ animations: normalized });
+    const saved = seidrSaveSettings({ animations: normalized });
+    if (saved.ok) {
+      try {
+        rmFlushStore();
+      } catch (e) {
+      }
+    }
+    return saved;
   }
   function seidrListAnimations() {
     return seidrGetAnimationsBag().list.slice();
@@ -18310,6 +18298,10 @@
     const slot = d.slot || "tail";
     const defs = SEIDR_WIGGLE_DEFAULTS[slot];
     const colorMode = d.colorMode || "snapshot";
+    const worn = wornOnWiggleSlot(d);
+    const canCapture = !!worn;
+    const captureDisabled = canCapture ? "" : ' disabled aria-disabled="true"';
+    const currentItemText = canCapture ? (worn.description || worn.assetName) + " [" + worn.group + "]" : "(none worn)";
     wrap2.innerHTML = [
       '<div class="seidr-settings-field-row">',
       '<span class="seidr-settings-field-label">Name</span>',
@@ -18323,11 +18315,13 @@
       '<select id="seidr-wiggle-secondary">' + secondaryOptionsHtml(d) + "</select>",
       "</div>",
       counterpartHintHtml(d),
+      '<p class="seidr-settings-hint" style="margin-top:8px;"><b>Current ' + escapeHtml7(slotLabel(slot)) + " item:</b> " + escapeHtml7(currentItemText) + "</p>",
       '<div class="seidr-settings-row" style="margin-top:8px;gap:8px;display:flex;flex-wrap:wrap;">',
-      '<button type="button" class="seidr-act-btn" id="seidr-wiggle-capture-first">Capture first</button>',
-      '<button type="button" class="seidr-act-btn" id="seidr-wiggle-capture-second">Capture second</button>',
-      '<button type="button" class="seidr-act-btn" id="seidr-wiggle-automatch">Automatch</button>',
+      '<button type="button" class="seidr-act-btn" id="seidr-wiggle-capture-first"' + captureDisabled + ">Capture first</button>",
+      '<button type="button" class="seidr-act-btn" id="seidr-wiggle-capture-second"' + captureDisabled + ">Capture second</button>",
+      '<button type="button" class="seidr-act-btn" id="seidr-wiggle-automatch"' + captureDisabled + ">Automatch</button>",
       "</div>",
+      canCapture ? "" : '<p class="seidr-settings-hint" style="color:#c45;">Capture is disabled until you wear a ' + escapeHtml7(slotLabel(slot).toLowerCase()) + " item.</p>",
       '<p class="seidr-settings-hint">Capture stores whatever you are wearing on this slot (pose and dye). Same item with another size/rotation/typed option, a different asset, or a different color is fine. Automatch: typed Top Left\u2194Top Right when available, else Echo mirror. <b>' + escapeHtml7(slotLabel(slot)) + " 1 / 2</b> next to Save equips that frame for 30s (press again to restore). Different colors per frame need <b>Snapshot</b>; Autoupdate dyes both from the worn item.</p>",
       '<div class="seidr-settings-field-row" style="margin-top:8px;">',
       '<span class="seidr-settings-field-label">Colors</span>',
@@ -22251,6 +22245,38 @@
   var contextualClick = null;
   var mapDrawing = false;
   var mapHitboxes = [];
+  var RADIAL_MARGIN = 8;
+  var RADIAL_MIN_SIZE = 170;
+  var RADIAL_MAX_SIZE = 420;
+  var RADIAL_TOP_OVERHEAD = 72;
+  var RADIAL_SCALE = 0.36;
+  function radialIsViewActive(name) {
+    try {
+      return typeof ChatRoomIsViewActive === "function" && !!ChatRoomIsViewActive(name);
+    } catch (_) {
+      return false;
+    }
+  }
+  function radialViewMode() {
+    if (CurrentScreen !== "ChatRoom") return null;
+    if (typeof CurrentCharacter !== "undefined" && CurrentCharacter) return null;
+    if (radialIsViewActive("Map")) return "map";
+    if (!radialIsViewActive("Character")) return null;
+    if (radialIsViewActive("Dialog")) return null;
+    if (typeof ChatRoomMenuType === "string" && ChatRoomMenuType && ChatRoomMenuType !== "Main") return null;
+    return "character";
+  }
+  function clamp(value, min, max) {
+    return Math.max(min, Math.min(value, max));
+  }
+  function radialComputeGeometry(clientX, clientY, width, height) {
+    const maxByViewport = Math.max(RADIAL_MIN_SIZE, Math.min(width - RADIAL_MARGIN * 2, height - RADIAL_TOP_OVERHEAD));
+    const scaled = Math.round(Math.min(width, height) * RADIAL_SCALE);
+    const size = clamp(scaled, RADIAL_MIN_SIZE, Math.min(RADIAL_MAX_SIZE, maxByViewport));
+    const left = clamp(clientX - size / 2, RADIAL_MARGIN, Math.max(RADIAL_MARGIN, width - size - RADIAL_MARGIN));
+    const top = clamp(clientY - size / 2, RADIAL_MARGIN, Math.max(RADIAL_MARGIN, height - size - RADIAL_MARGIN));
+    return { size, left, top };
+  }
   function radialMapTargetAt(x, y) {
     for (let i = mapHitboxes.length - 1; i >= 0; i--) {
       const hit = mapHitboxes[i];
@@ -22447,9 +22473,11 @@
   }
   function openFromClick(e) {
     if (CurrentScreen !== "ChatRoom" || !seidrGetSettings().radial.enabled || !(e.target instanceof HTMLCanvasElement) || e.target.id !== "MainCanvas") return false;
+    const mode = radialViewMode();
+    if (!mode) return false;
     const canvas = e.target, rect = canvas.getBoundingClientRect(), x = (e.clientX - rect.left) * 2e3 / rect.width, y = (e.clientY - rect.top) * 1e3 / rect.height;
     let found = null;
-    map = typeof ChatRoomIsViewActive === "function" && ChatRoomIsViewActive("Map");
+    map = mode === "map";
     if (map) {
       const chrome = y >= 860 && y <= 920 && x >= 790 && x <= 990 || y >= 930 && y <= 990 && x >= 790 && x <= 990;
       const split = typeof ChatRoomMapViewSplitPosition === "number" ? ChatRoomMapViewSplitPosition : 1e3;
@@ -22461,7 +22489,7 @@
         })?.C;
         if (!found) found = radialMapTargetAt(x, y);
       }
-    } else if (typeof ChatRoomIsViewActive === "function" && ChatRoomIsViewActive("Character")) {
+    } else if (mode === "character") {
       ChatRoomCharacterViewLoopCharacters((idx, cx, cy, space, zoom) => {
         if (x >= cx && x < cx + space && y >= cy && y < cy + 1e3 * zoom) {
           found = ChatRoomCharacterDrawlist[idx];
@@ -22477,6 +22505,8 @@
     return true;
   }
   function openWheel(character, clientX, clientY, inMap) {
+    const mode = radialViewMode();
+    if (!mode || inMap && mode !== "map" || !inMap && mode !== "character") return;
     close();
     target = character;
     map = inMap;
@@ -22491,10 +22521,10 @@
     root4.setAttribute("aria-label", "Quick actions");
     document.body.appendChild(root4);
     for (const type of ["pointerdown", "mousedown", "mouseup", "click", "wheel", "touchstart"]) root4.addEventListener(type, (event) => event.stopPropagation());
-    const size = Math.max(180, Math.min(470, window.innerWidth - 16, window.innerHeight - 60));
-    root4.style.width = size + "px";
-    root4.style.left = Math.max(8, Math.min(clientX - size / 2, window.innerWidth - size - 8)) + "px";
-    root4.style.top = Math.max(8, Math.min(clientY - size / 2, window.innerHeight - size - 8)) + "px";
+    const geometry = radialComputeGeometry(clientX, clientY, window.innerWidth, window.innerHeight);
+    root4.style.width = geometry.size + "px";
+    root4.style.left = geometry.left + "px";
+    root4.style.top = geometry.top + "px";
     render2();
   }
   function installRadialMapGrid() {
@@ -22524,12 +22554,14 @@
             if (!character || !seidrGetSettings().radial.enabled) return [];
             return [{ type: "button", label: "Action Wheel", icon: Seidr.LOGO_URL, callback: () => {
               if (CurrentScreen !== "ChatRoom" || !seidrGetSettings().radial.enabled || !ChatRoomCharacter.includes(character)) return;
+              const mode = radialViewMode();
+              if (!mode) return;
               const rect = document.querySelector(".contextual-menu:not(.contextual-menu-submenu)")?.getBoundingClientRect();
               openWheel(
                 character,
                 contextualClick?.x ?? (rect ? rect.left : window.innerWidth / 2),
                 contextualClick?.y ?? (rect ? rect.top : window.innerHeight / 2),
-                typeof ChatRoomIsViewActive === "function" && ChatRoomIsViewActive("Map")
+                mode === "map"
               );
             } }];
           });
@@ -25547,6 +25579,7 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
   // src/settings/welcome.ts
   var WELCOME_MS = 0;
   var WELCOME_DEFER_MS = 400;
+  var WELCOME_DISABLED = true;
   var seidrWelcomeHooked = false;
   var seidrWelcomeTimer = null;
   function seidrInLiveChatRoom() {
@@ -25570,6 +25603,7 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
     return seidrLocalChatHtml(text);
   }
   function seidrMaybeSendWelcome() {
+    if (WELCOME_DISABLED) return;
     try {
       if (seidrGetSettings().welcomeLocalSeen) return;
       if (!seidrInLiveChatRoom()) return;
@@ -25580,6 +25614,7 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
     }
   }
   function seidrScheduleWelcome() {
+    if (WELCOME_DISABLED) return;
     try {
       if (seidrGetSettings().welcomeLocalSeen) return;
     } catch (e) {
@@ -25592,6 +25627,7 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
     }, WELCOME_DEFER_MS);
   }
   function seidrInstallWelcome() {
+    if (WELCOME_DISABLED) return;
     if (seidrWelcomeHooked) return;
     seidrWelcomeHooked = true;
     if (typeof Seidr.hookFunction === "function") {

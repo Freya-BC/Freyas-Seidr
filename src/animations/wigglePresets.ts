@@ -54,14 +54,6 @@ const EAR_SIBLINGS: { primary: string; secondary: string; label: string }[] = [
 	{ primary: "MouseEars1", secondary: "MouseEars2", label: "Mouse" },
 ];
 
-/** Removed from stock — delete matching bag entries on merge. */
-const EAR_STOCK_REMOVED: string[] = [
-	"WolfEars1",
-	"FoxEars1",
-	"PuppyEars1",
-	"Ears1",
-];
-
 function baseGroup(slot: SeidrWiggleSlot): string {
 	const meta = SEIDR_WIGGLE_SLOTS.find(function (s) { return s.id === slot; });
 	return meta ? meta.baseGroup : "TailStraps";
@@ -222,25 +214,12 @@ function repairWiggleFrames(bag: SeidrAnimationsBag): number {
 	return fixed;
 }
 
-function pruneRemovedEarStock(bag: SeidrAnimationsBag): number {
-	const before = bag.list.length;
-	bag.list = bag.list.filter(function (a) {
-		if (a.kind !== "wiggle" || a.slot !== "ear" || !a.primary) return true;
-		const name = seidrWiggleCanonicalName(a.primary.assetName);
-		for (let i = 0; i < EAR_STOCK_REMOVED.length; i++) {
-			if (seidrWiggleNameEquals(name, EAR_STOCK_REMOVED[i])) return false;
-		}
-		return true;
-	});
-	return before - bag.list.length;
-}
-
 /**
  * Append stock wiggles missing from the bag. Does not overwrite existing primaries.
- * Repairs English ids / secondaries; prunes retired ear stock.
+ * Repairs English ids / secondaries. Retired ears (Fox/Wolf/Puppy/Ears1) are not
+ * re-seeded; any user-owned rows for those primaries are left alone.
  */
 export function seidrMergeStockWiggles(bag: SeidrAnimationsBag): { bag: SeidrAnimationsBag; added: number } {
-	const pruned = pruneRemovedEarStock(bag);
 	const repaired = repairWiggleFrames(bag);
 	const pairs = buildStockPairs();
 	let added = 0;
@@ -255,5 +234,5 @@ export function seidrMergeStockWiggles(bag: SeidrAnimationsBag): { bag: SeidrAni
 		added++;
 	}
 	bag.nextId = nextId;
-	return { bag: bag, added: added + pruned + (repaired > 0 ? repaired : 0) };
+	return { bag: bag, added: added + (repaired > 0 ? repaired : 0) };
 }

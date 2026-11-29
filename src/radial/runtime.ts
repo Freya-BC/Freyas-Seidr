@@ -18,6 +18,7 @@ declare const ActivityDictionaryText: (key: string) => string;
 declare const ChatRoomCharacterViewLoopCharacters: (cb: (...args: any[]) => any) => void;
 declare const ChatRoomCharacterDrawlist: any[];
 declare const ChatRoomIsViewActive: (name: any) => boolean;
+declare const ChatRoomMenuType: string;
 declare const ChatRoomMapViewFocusedCharacter: any;
 declare const ChatRoomMapViewEditMode: string;
 declare const ChatRoomMapViewEditStarted: boolean;
@@ -25,6 +26,7 @@ declare const ChatRoomMapViewKeysPressed: Record<string, boolean>;
 declare const ChatRoomMapViewSplitPosition: number;
 declare const ChatRoomMapViewNameTags: { C: any; rect: [number, number, number, number] }[];
 declare const CurrentScreen: string;
+declare const CurrentCharacter: any;
 declare const ChatRoomCharacter: any[];
 
 const holds = ["Seidr_PullLeft", "Seidr_PullRight", "Seidr_Cuddle", "Seidr_JoinLeft", "Seidr_JoinRight", "Seidr_JoinCuddle", "Seidr_RemoveLeft", "Seidr_RemoveRight", "Seidr_RemoveCuddle", "Seidr_Remove"];
@@ -47,6 +49,38 @@ let contextualPlugin: { unload: () => void } | null = null;
 let contextualClick: { x: number; y: number } | null = null;
 let mapDrawing = false;
 let mapHitboxes: { character: any; x: number; y: number; width: number; height: number }[] = [];
+
+const RADIAL_MARGIN = 8;
+const RADIAL_MIN_SIZE = 170;
+const RADIAL_MAX_SIZE = 420;
+const RADIAL_TOP_OVERHEAD = 72;
+const RADIAL_SCALE = 0.36;
+
+type RadialViewMode = "map" | "character";
+
+function radialIsViewActive(name: string): boolean {
+ try { return typeof ChatRoomIsViewActive === "function" && !!ChatRoomIsViewActive(name as any); } catch (_) { return false; }
+}
+export function radialViewMode(): RadialViewMode | null {
+ if (CurrentScreen !== "ChatRoom") return null;
+ if (typeof CurrentCharacter !== "undefined" && CurrentCharacter) return null;
+ if (radialIsViewActive("Map")) return "map";
+ if (!radialIsViewActive("Character")) return null;
+ // Block dialogs/menus where room hitboxes are no longer reliable.
+ if (radialIsViewActive("Dialog")) return null;
+ if (typeof ChatRoomMenuType === "string" && ChatRoomMenuType && ChatRoomMenuType !== "Main") return null;
+ return "character";
+}
+function clamp(value: number, min: number, max: number): number { return Math.max(min, Math.min(value, max)); }
+export function radialComputeGeometry(clientX: number, clientY: number, width: number, height: number): { size: number; left: number; top: number } {
+ const maxByViewport = Math.max(RADIAL_MIN_SIZE, Math.min(width - RADIAL_MARGIN * 2, height - RADIAL_TOP_OVERHEAD));
+ const scaled = Math.round(Math.min(width, height) * RADIAL_SCALE);
+ const size = clamp(scaled, RADIAL_MIN_SIZE, Math.min(RADIAL_MAX_SIZE, maxByViewport));
+ const left = clamp(clientX - size / 2, RADIAL_MARGIN, Math.max(RADIAL_MARGIN, width - size - RADIAL_MARGIN));
+ const top = clamp(clientY - size / 2, RADIAL_MARGIN, Math.max(RADIAL_MARGIN, height - size - RADIAL_MARGIN));
+ return { size, left, top };
+}
+
 export function radialMapTargetAt(x: number, y: number): any {
  for (let i = mapHitboxes.length - 1; i >= 0; i--) {
   const hit = mapHitboxes[i];
@@ -131,8 +165,10 @@ function render() {
 }
 function openFromClick(e: MouseEvent): boolean {
  if (CurrentScreen !== "ChatRoom" || !seidrGetSettings().radial.enabled || !(e.target instanceof HTMLCanvasElement) || e.target.id !== "MainCanvas") return false;
+ const mode = radialViewMode();
+ if (!mode) return false;
  const canvas=e.target, rect=canvas.getBoundingClientRect(), x=(e.clientX-rect.left)*2000/rect.width, y=(e.clientY-rect.top)*1000/rect.height;
- let found:any=null; map=typeof ChatRoomIsViewActive === "function" && ChatRoomIsViewActive("Map" as any);
+ let found:any=null; map = mode === "map";
  if(map) {
   const chrome = (y>=860 && y<=920 && x>=790 && x<=990) || (y>=930 && y<=990 && x>=790 && x<=990);
   const split = typeof ChatRoomMapViewSplitPosition === "number" ? ChatRoomMapViewSplitPosition : 1000;
@@ -142,7 +178,7 @@ function openFromClick(e: MouseEvent): boolean {
    if (!found) found = radialMapTargetAt(x, y);
   }
  }
- else if (typeof ChatRoomIsViewActive === "function" && ChatRoomIsViewActive("Character" as any)) {
+ else if (mode === "character") {
   ChatRoomCharacterViewLoopCharacters((idx:number,cx:number,cy:number,space:number,zoom:number)=>{if(x>=cx && x<cx+space && y>=cy && y<cy+1000*zoom) {found=ChatRoomCharacterDrawlist[idx];return true;} return false;});
  }
  if(!found) return false;
@@ -151,13 +187,19 @@ function openFromClick(e: MouseEvent): boolean {
  return true;
 }
 function openWheel(character: any, clientX: number, clientY: number, inMap: boolean) {
+ const mode = radialViewMode();
+ if (!mode || (inMap && mode !== "map") || (!inMap && mode !== "character")) return;
  close(); target=character; map=inMap; wheel=seidrGetSettings().radial.reopenLastWheel ? readLastWheel() : 0; submenu=false;
  if (map && typeof ChatRoomMapViewKeysPressed === "object" && ChatRoomMapViewKeysPressed) {
   for (const direction of ["North", "South", "East", "West"]) ChatRoomMapViewKeysPressed[direction] = false;
  }
  const root=el("div","sr-root"); root.id="seidr-radial-root"; root.setAttribute("role","dialog"); root.setAttribute("aria-label","Quick actions"); document.body.appendChild(root);
  for (const type of ["pointerdown", "mousedown", "mouseup", "click", "wheel", "touchstart"]) root.addEventListener(type, event => event.stopPropagation());
- const size=Math.max(180,Math.min(470,window.innerWidth-16,window.innerHeight-60)); root.style.width=size+"px"; root.style.left=Math.max(8,Math.min(clientX-size/2,window.innerWidth-size-8))+"px"; root.style.top=Math.max(8,Math.min(clientY-size/2,window.innerHeight-size-8))+"px"; render();
+ const geometry = radialComputeGeometry(clientX, clientY, window.innerWidth, window.innerHeight);
+ root.style.width = geometry.size + "px";
+ root.style.left = geometry.left + "px";
+ root.style.top = geometry.top + "px";
+ render();
 }
 // Wrap the map-hold grid hook to track the original Club draw pass.
 // Install this after map holds so fallback hooks nest in the same order as ModSDK.
@@ -182,9 +224,11 @@ export function installRadial() {
      if (!character || !seidrGetSettings().radial.enabled) return [];
      return [{type:"button", label:"Action Wheel", icon:Seidr.LOGO_URL, callback:() => {
       if (CurrentScreen !== "ChatRoom" || !seidrGetSettings().radial.enabled || !ChatRoomCharacter.includes(character)) return;
+      const mode = radialViewMode();
+      if (!mode) return;
       const rect = document.querySelector<HTMLElement>(".contextual-menu:not(.contextual-menu-submenu)")?.getBoundingClientRect();
       openWheel(character, contextualClick?.x ?? (rect ? rect.left : window.innerWidth / 2), contextualClick?.y ?? (rect ? rect.top : window.innerHeight / 2),
-       typeof ChatRoomIsViewActive === "function" && ChatRoomIsViewActive("Map" as any));
+       mode === "map");
      }}];
     });
     contextualPlugin = plugin;

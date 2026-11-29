@@ -1,5 +1,6 @@
 /** Persist Animations bag inside Seidr settings */
 import { seidrGetSettings, seidrSaveSettings } from "../settings/storage";
+import { rmFlushStore } from "../roomManager/storage";
 import type { SeidrImportMode } from "../io/importCompare";
 import { seidrUniqueImportName } from "../io/importCompare";
 import {
@@ -41,9 +42,14 @@ export function seidrGetAnimationsBag(): SeidrAnimationsBag {
 	return bag;
 }
 
+/** Write the bag and upload SeidrAnimations immediately (no 1.5s debounce wait). */
 export function seidrSaveAnimationsBag(bag: SeidrAnimationsBag): { ok: boolean; error?: string } {
 	const normalized = seidrNormalizeAnimationsBag(bag);
-	return seidrSaveSettings({ animations: normalized } as any);
+	const saved = seidrSaveSettings({ animations: normalized } as any);
+	if (saved.ok) {
+		try { rmFlushStore(); } catch (e) { /* ignore */ }
+	}
+	return saved;
 }
 
 export function seidrListAnimations(): SeidrAnimation[] {
