@@ -1,6 +1,7 @@
 /** Background library + apply Custom.ImageURL / SizeMode */
 import { rmGetStore, rmSaveStore } from "./storage";
 import {
+	rmDrawDefaultSizeMode,
 	rmNewId,
 	rmNormalizeBgFillMode,
 	rmNormalizeBackgroundEntry,
@@ -117,7 +118,8 @@ function resolveRoomDefaultSizeMode(explicit?: number): number {
 			return (ChatRoomData.Custom as { SizeMode: number }).SizeMode;
 		}
 	} catch (e) { /* ignore */ }
-	return rmResolveSizeMode("fill");
+	// Match Club DrawRoomBackground when Custom.SizeMode is absent (side-crop).
+	return rmDrawDefaultSizeMode();
 }
 
 /** Apply a library entry (URL + fillMode resolution). */

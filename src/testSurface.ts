@@ -21,6 +21,17 @@ import {
 	rmResetStorageCaches,
 } from "./roomManager/storage";
 import {
+	rmDrawDefaultSizeMode,
+	rmNormalizeRoomPreset,
+	rmPresetHasCustom,
+	rmResolveSizeMode,
+} from "./roomManager/model";
+import {
+	rmRoomPresetToPartial,
+	rmSliceRoom,
+	rmToAdminSettings,
+} from "./roomManager/roomApply";
+import {
 	seidrClassifyImportRows,
 	seidrImportFingerprint,
 	seidrUniqueImportName,
@@ -66,6 +77,13 @@ Seidr._test = Object.assign(Seidr._test || {}, {
 	rmInvalidateStore: rmInvalidateStore,
 	rmFlushStore: rmFlushStore,
 	rmResetStorageCaches: rmResetStorageCaches,
+	rmNormalizeRoomPreset: rmNormalizeRoomPreset,
+	rmPresetHasCustom: rmPresetHasCustom,
+	rmSliceRoom: rmSliceRoom,
+	rmRoomPresetToPartial: rmRoomPresetToPartial,
+	rmToAdminSettings: rmToAdminSettings,
+	rmDrawDefaultSizeMode: rmDrawDefaultSizeMode,
+	rmResolveSizeMode: rmResolveSizeMode,
 	importFingerprint: seidrImportFingerprint,
 	classifyImportRows: seidrClassifyImportRows,
 	uniqueImportName: seidrUniqueImportName,

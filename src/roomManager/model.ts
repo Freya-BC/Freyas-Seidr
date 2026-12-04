@@ -23,9 +23,15 @@ export type RmRoomPreset = {
 	MapData?: { Type?: string; [k: string]: unknown };
 	/** Club builtin background name. */
 	Background?: string;
-	/** Room default Custom.SizeMode (DrawingResizeMode). */
+	/**
+	 * Room Custom.SizeMode when Club Customization was on.
+	 * Omitted when the room had Custom == null (do not invent Fill).
+	 */
 	customSizeMode?: number;
-	/** Room default Custom.ImageFilter (Club Background Filter). */
+	/**
+	 * Room Custom.ImageFilter when Club Customization was on.
+	 * Omitted when the room had Custom == null.
+	 */
 	customImageFilter?: string;
 };
 
@@ -115,7 +121,7 @@ function clampName(raw: unknown, fallback: string, max: number): string {
 	return s || fallback;
 }
 
-/** Club DrawingResizeMode.Fill, or 1. */
+/** Club DrawingResizeMode.Fill (customization UI default), or 1. */
 export function rmDefaultDrawingResizeMode(): number {
 	try {
 		if (typeof DrawingResizeMode !== "undefined" && DrawingResizeMode
@@ -124,6 +130,28 @@ export function rmDefaultDrawingResizeMode(): number {
 		}
 	} catch (e) { /* ignore */ }
 	return 1;
+}
+
+/**
+ * Club DrawRoomBackground default when Custom.SizeMode is absent:
+ * DrawingResizeMode.FillOriginalRatio (crops sides), or 2.
+ */
+export function rmDrawDefaultSizeMode(): number {
+	try {
+		if (typeof DrawingResizeMode !== "undefined" && DrawingResizeMode
+			&& typeof DrawingResizeMode.FillOriginalRatio === "number") {
+			return DrawingResizeMode.FillOriginalRatio;
+		}
+	} catch (e) { /* ignore */ }
+	return 2;
+}
+
+/** True when the preset carries Club Customization fields to apply. */
+export function rmPresetHasCustom(preset: RmRoomPreset): boolean {
+	if (!preset) return false;
+	if (typeof preset.customSizeMode === "number" && Number.isFinite(preset.customSizeMode)) return true;
+	if (typeof preset.customImageFilter === "string" && preset.customImageFilter.length > 0) return true;
+	return false;
 }
 
 export function rmNormalizeBgFillMode(raw: unknown): RmBgFillMode {
@@ -170,8 +198,14 @@ export function rmNormalizeRoomPreset(raw: unknown): RmRoomPreset {
 	} else if (d.Custom && typeof d.Custom.ImageFilter === "string") {
 		out.customImageFilter = d.Custom.ImageFilter;
 	}
-	if (out.customSizeMode == null) out.customSizeMode = rmDefaultDrawingResizeMode();
-	if (out.customImageFilter == null) out.customImageFilter = "";
+	// Legacy: older saves always stored Fill + "" even when Custom was null.
+	// Club cannot persist SizeMode-only Custom; drop that invented default.
+	const fill = rmDefaultDrawingResizeMode();
+	const filterEmpty = out.customImageFilter == null || out.customImageFilter === "";
+	if (out.customSizeMode === fill && filterEmpty) {
+		delete out.customSizeMode;
+		delete out.customImageFilter;
+	}
 	return out;
 }
 
@@ -181,7 +215,7 @@ export function rmResolveSizeMode(fillMode: RmBgFillMode | undefined, roomDefaul
 	if (mode === "default") {
 		return typeof roomDefault === "number" && Number.isFinite(roomDefault)
 			? roomDefault
-			: rmDefaultDrawingResizeMode();
+			: rmDrawDefaultSizeMode();
 	}
 	try {
 		if (typeof DrawingResizeMode !== "undefined" && DrawingResizeMode) {
@@ -193,7 +227,7 @@ export function rmResolveSizeMode(fillMode: RmBgFillMode | undefined, roomDefaul
 	if (mode === "fill") return 1;
 	if (mode === "fillOriginalRatio") return 2;
 	if (mode === "showFullOriginalRatio") return 3;
-	return rmDefaultDrawingResizeMode();
+	return rmDrawDefaultSizeMode();
 }
 
 export function rmFillModeLabel(mode: RmBgFillMode): string {

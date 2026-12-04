@@ -42,7 +42,8 @@ Named presets for room metadata, including:
 - Name, Description, Size, Language  
 - Block categories, Game, Visibility, Access mode  
 - Map mode, builtin Background  
-- Custom fill / filter (`Custom.SizeMode` / `ImageFilter`) — taken automatically from Club when you Save (set them under Club **Customization**, then Save the room config here)  
+- Custom fill / filter (`Custom.SizeMode` / `ImageFilter`) — stored only when Club **Customization** is on; Load with no custom fields clears Custom (builtin bg keeps side-crop)  
+
 
 **Save as…** / **Overwrite** / **Load** / **Delete** with overwrite confirms where needed.
 
@@ -54,7 +55,8 @@ Named **Admin**, **Whitelist**, and **Ban** member lists. Load applies lists and
 
 Library of **name + URL** entries with a per-image **Fill Mode**:
 
-- **Default** — uses the room preset’s saved Club `Custom.SizeMode`  
+- **Default** — uses the room preset’s saved Club `Custom.SizeMode` when present; otherwise Club’s draw default (side-crop)  
+
 - **Fill the Room** / **Fill Original Aspect** / **Full Image Original Aspect** — overrides for that image  
 - Multi-row wrapping grid, filter by name, hover **Load** / **Edit**  
 - Preview thumbnails cached in **browser localStorage only** (not synced)  

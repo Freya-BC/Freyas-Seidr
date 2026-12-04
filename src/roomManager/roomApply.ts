@@ -1,7 +1,7 @@
 /** Read/apply room definition + live Update (R134 ChatAdmin via ChatEditorAdminSettingsImport) */
 import { Seidr } from "../seidr";
 import type { RmAccessPreset, RmRoomPreset } from "./model";
-import { rmDefaultDrawingResizeMode, rmNormalizeRoomPreset } from "./model";
+import { rmNormalizeRoomPreset, rmPresetHasCustom } from "./model";
 
 declare function ChatEditorGetAdminSettings(): Record<string, unknown> | undefined;
 declare function ChatEditorAdminSettingsImport(settings: Record<string, unknown>): void;
@@ -116,7 +116,7 @@ export function rmSliceRoom(settings: Record<string, unknown>): RmRoomPreset {
 	const custom = settings.Custom && typeof settings.Custom === "object"
 		? settings.Custom as { SizeMode?: number; ImageFilter?: string }
 		: null;
-	return rmNormalizeRoomPreset({
+	const raw: Record<string, unknown> = {
 		Name: settings.Name,
 		Language: settings.Language,
 		Description: settings.Description,
@@ -127,13 +127,13 @@ export function rmSliceRoom(settings: Record<string, unknown>): RmRoomPreset {
 		Access: settings.Access,
 		MapData: settings.MapData,
 		Background: settings.Background,
-		customSizeMode: custom && typeof custom.SizeMode === "number"
-			? custom.SizeMode
-			: rmDefaultDrawingResizeMode(),
-		customImageFilter: custom && typeof custom.ImageFilter === "string"
-			? custom.ImageFilter
-			: "",
-	});
+	};
+	// Only capture Custom when Club Customization is on (Custom != null).
+	if (custom) {
+		if (typeof custom.SizeMode === "number") raw.customSizeMode = custom.SizeMode;
+		if (typeof custom.ImageFilter === "string") raw.customImageFilter = custom.ImageFilter;
+	}
+	return rmNormalizeRoomPreset(raw);
 }
 
 export function rmSliceAccess(settings: Record<string, unknown>): RmAccessPreset {
@@ -183,10 +183,14 @@ export function rmToAdminSettings(partial: Record<string, unknown>): Record<stri
 	if (!out.Background) out.Background = base.Background;
 
 	if (partial.Custom !== undefined) {
-		const baseCustom = base.Custom && typeof base.Custom === "object"
-			? Object.assign({}, base.Custom as object)
-			: {};
-		out.Custom = Object.assign(baseCustom, partial.Custom as object);
+		if (partial.Custom == null) {
+			out.Custom = null;
+		} else {
+			const baseCustom = base.Custom && typeof base.Custom === "object"
+				? Object.assign({}, base.Custom as object)
+				: {};
+			out.Custom = Object.assign(baseCustom, partial.Custom as object);
+		}
 	}
 
 	return out;
@@ -226,10 +230,14 @@ function legacyApplyRoom(preset: RmRoomPreset) {
 	if (typeof preset.Background === "string") cad.Background = preset.Background;
 	if (Array.isArray(preset.Visibility)) cad.Visibility = preset.Visibility;
 	if (Array.isArray(preset.Access)) cad.Access = preset.Access;
-	const custom = cad.Custom && typeof cad.Custom === "object" ? cad.Custom : {};
-	if (typeof preset.customSizeMode === "number") custom.SizeMode = preset.customSizeMode;
-	if (typeof preset.customImageFilter === "string") custom.ImageFilter = preset.customImageFilter;
-	cad.Custom = custom;
+	if (rmPresetHasCustom(preset)) {
+		const custom = cad.Custom && typeof cad.Custom === "object" ? cad.Custom : {};
+		if (typeof preset.customSizeMode === "number") custom.SizeMode = preset.customSizeMode;
+		if (typeof preset.customImageFilter === "string") custom.ImageFilter = preset.customImageFilter;
+		cad.Custom = custom;
+	} else {
+		cad.Custom = null;
+	}
 }
 
 function legacyApplyAccess(admin: number[], wl: number[], ban: number[]) {
@@ -249,7 +257,8 @@ function legacyApplyAccess(admin: number[], wl: number[], ban: number[]) {
 	}
 }
 
-function roomPresetToPartial(preset: RmRoomPreset): Record<string, unknown> {
+/** Exported for tests — ChatAdmin / Update partial from a room preset. */
+export function rmRoomPresetToPartial(preset: RmRoomPreset): Record<string, unknown> {
 	const partial: Record<string, unknown> = {};
 	if (typeof preset.Name === "string") partial.Name = preset.Name;
 	if (typeof preset.Description === "string") partial.Description = preset.Description;
@@ -262,10 +271,14 @@ function roomPresetToPartial(preset: RmRoomPreset): Record<string, unknown> {
 	if (preset.MapData && typeof preset.MapData === "object") partial.MapData = preset.MapData;
 	if (typeof preset.Background === "string") partial.Background = preset.Background;
 
-	const customPatch: Record<string, unknown> = {};
-	if (typeof preset.customSizeMode === "number") customPatch.SizeMode = preset.customSizeMode;
-	if (typeof preset.customImageFilter === "string") customPatch.ImageFilter = preset.customImageFilter;
-	if (Object.keys(customPatch).length) partial.Custom = customPatch;
+	if (rmPresetHasCustom(preset)) {
+		const customPatch: Record<string, unknown> = {};
+		if (typeof preset.customSizeMode === "number") customPatch.SizeMode = preset.customSizeMode;
+		if (typeof preset.customImageFilter === "string") customPatch.ImageFilter = preset.customImageFilter;
+		partial.Custom = customPatch;
+	} else {
+		partial.Custom = null;
+	}
 	return partial;
 }
 
@@ -280,10 +293,12 @@ function mergeRoomOnto(target: any, preset: RmRoomPreset) {
 	if (Array.isArray(preset.Access)) target.Access = preset.Access;
 	if (preset.MapData && typeof preset.MapData === "object") target.MapData = preset.MapData;
 	if (typeof preset.Background === "string") target.Background = preset.Background;
-	if (typeof preset.customSizeMode === "number" || typeof preset.customImageFilter === "string") {
+	if (rmPresetHasCustom(preset)) {
 		if (!target.Custom || typeof target.Custom !== "object") target.Custom = {};
 		if (typeof preset.customSizeMode === "number") target.Custom.SizeMode = preset.customSizeMode;
 		if (typeof preset.customImageFilter === "string") target.Custom.ImageFilter = preset.customImageFilter;
+	} else {
+		target.Custom = null;
 	}
 }
 
@@ -293,7 +308,7 @@ export function rmApplyRoomToEditor(preset: RmRoomPreset) {
 	rmSetLastRoomPreset(normalized);
 
 	if (rmOnChatAdmin() && typeof ChatAdminData !== "undefined" && ChatAdminData) {
-		const partial = roomPresetToPartial(normalized);
+		const partial = rmRoomPresetToPartial(normalized);
 		if (!importAdminSettings(partial)) {
 			legacyApplyRoom(normalized);
 		}

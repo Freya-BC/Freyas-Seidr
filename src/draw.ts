@@ -280,6 +280,9 @@ function seidrApplyPages() {
 /**
  * Put each hold in adjacent drawlist seats (Echo ChatRoomOrder).
  * No off-page expand — Seidr pages keep partners on the shown page.
+ * Club SensDep Extreme (UI Total) leaves the full drawlist but forces
+ * ChatRoomCharacterViewCharacterCount to 1 so LoopCharacters skips others —
+ * never restore the full length in that alone-render mode.
  */
 function seidrReorderDrawlist() {
 	if (typeof ChatRoomCharacterDrawlist === "undefined" || !Array.isArray(ChatRoomCharacterDrawlist)) return;
@@ -288,9 +291,15 @@ function seidrReorderDrawlist() {
 	var hubs = Seidr.getHubs ? Seidr.getHubs() : null;
 	if (!hubs) return;
 
+	// SensDepExtreme + blind≥3: Club Count=1 while drawlist.length > 1.
+	var preserveAlone =
+		typeof ChatRoomCharacterViewCharacterCount === "number"
+		&& ChatRoomCharacterViewCharacterCount === 1
+		&& old.length > 1;
+
 	var nextList = seidrPackList(old, hubs);
 	ChatRoomCharacterDrawlist = nextList;
-	if (typeof ChatRoomCharacterViewCharacterCount === "number") {
+	if (!preserveAlone && typeof ChatRoomCharacterViewCharacterCount === "number") {
 		ChatRoomCharacterViewCharacterCount = nextList.length;
 	}
 }

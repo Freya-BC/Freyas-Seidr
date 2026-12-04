@@ -1,4 +1,4 @@
-/* Seidr v2.2.24 — page-context IIFE. Dev gist / Pages / FUSAM sibling. */
+/* Seidr v2.2.26 — page-context IIFE. Dev gist / Pages / FUSAM sibling. */
 (function () {
 	"use strict";
 	if (window.__SeidrPageLoaded) return;
@@ -42,7 +42,7 @@
   window.Seidr = Seidr;
 
   // src/defaults.ts
-  Seidr.VERSION = "2.2.24";
+  Seidr.VERSION = "2.2.26";
   Seidr.FULL_NAME = "Seidr";
   Seidr.PREFIX = "Seidr_";
   Seidr.HIDDEN = "Seidr";
@@ -2639,6 +2639,21 @@
     }
     return 1;
   }
+  function rmDrawDefaultSizeMode() {
+    try {
+      if (typeof DrawingResizeMode !== "undefined" && DrawingResizeMode && typeof DrawingResizeMode.FillOriginalRatio === "number") {
+        return DrawingResizeMode.FillOriginalRatio;
+      }
+    } catch (e) {
+    }
+    return 2;
+  }
+  function rmPresetHasCustom(preset) {
+    if (!preset) return false;
+    if (typeof preset.customSizeMode === "number" && Number.isFinite(preset.customSizeMode)) return true;
+    if (typeof preset.customImageFilter === "string" && preset.customImageFilter.length > 0) return true;
+    return false;
+  }
   function rmNormalizeBgFillMode(raw) {
     const s = String(raw == null ? "" : raw);
     if (s === "fill" || s === "fillOriginalRatio" || s === "showFullOriginalRatio" || s === "default") {
@@ -2681,14 +2696,18 @@
     } else if (d.Custom && typeof d.Custom.ImageFilter === "string") {
       out.customImageFilter = d.Custom.ImageFilter;
     }
-    if (out.customSizeMode == null) out.customSizeMode = rmDefaultDrawingResizeMode();
-    if (out.customImageFilter == null) out.customImageFilter = "";
+    const fill = rmDefaultDrawingResizeMode();
+    const filterEmpty = out.customImageFilter == null || out.customImageFilter === "";
+    if (out.customSizeMode === fill && filterEmpty) {
+      delete out.customSizeMode;
+      delete out.customImageFilter;
+    }
     return out;
   }
   function rmResolveSizeMode(fillMode, roomDefault) {
     const mode = rmNormalizeBgFillMode(fillMode);
     if (mode === "default") {
-      return typeof roomDefault === "number" && Number.isFinite(roomDefault) ? roomDefault : rmDefaultDrawingResizeMode();
+      return typeof roomDefault === "number" && Number.isFinite(roomDefault) ? roomDefault : rmDrawDefaultSizeMode();
     }
     try {
       if (typeof DrawingResizeMode !== "undefined" && DrawingResizeMode) {
@@ -2701,7 +2720,7 @@
     if (mode === "fill") return 1;
     if (mode === "fillOriginalRatio") return 2;
     if (mode === "showFullOriginalRatio") return 3;
-    return rmDefaultDrawingResizeMode();
+    return rmDrawDefaultSizeMode();
   }
   function rmFillModeLabel(mode) {
     switch (mode) {
@@ -4953,9 +4972,10 @@
     if (!old.length) return;
     var hubs = Seidr.getHubs ? Seidr.getHubs() : null;
     if (!hubs) return;
+    var preserveAlone = typeof ChatRoomCharacterViewCharacterCount === "number" && ChatRoomCharacterViewCharacterCount === 1 && old.length > 1;
     var nextList = seidrPackList(old, hubs);
     ChatRoomCharacterDrawlist = nextList;
-    if (typeof ChatRoomCharacterViewCharacterCount === "number") {
+    if (!preserveAlone && typeof ChatRoomCharacterViewCharacterCount === "number") {
       ChatRoomCharacterViewCharacterCount = nextList.length;
     }
   }
@@ -18794,7 +18814,7 @@
   }
   function rmSliceRoom(settings) {
     const custom = settings.Custom && typeof settings.Custom === "object" ? settings.Custom : null;
-    return rmNormalizeRoomPreset({
+    const raw = {
       Name: settings.Name,
       Language: settings.Language,
       Description: settings.Description,
@@ -18804,10 +18824,13 @@
       Visibility: settings.Visibility,
       Access: settings.Access,
       MapData: settings.MapData,
-      Background: settings.Background,
-      customSizeMode: custom && typeof custom.SizeMode === "number" ? custom.SizeMode : rmDefaultDrawingResizeMode(),
-      customImageFilter: custom && typeof custom.ImageFilter === "string" ? custom.ImageFilter : ""
-    });
+      Background: settings.Background
+    };
+    if (custom) {
+      if (typeof custom.SizeMode === "number") raw.customSizeMode = custom.SizeMode;
+      if (typeof custom.ImageFilter === "string") raw.customImageFilter = custom.ImageFilter;
+    }
+    return rmNormalizeRoomPreset(raw);
   }
   function rmSliceAccess(settings) {
     return {
@@ -18847,8 +18870,12 @@
     out.MapData = md;
     if (!out.Background) out.Background = base.Background;
     if (partial.Custom !== void 0) {
-      const baseCustom = base.Custom && typeof base.Custom === "object" ? Object.assign({}, base.Custom) : {};
-      out.Custom = Object.assign(baseCustom, partial.Custom);
+      if (partial.Custom == null) {
+        out.Custom = null;
+      } else {
+        const baseCustom = base.Custom && typeof base.Custom === "object" ? Object.assign({}, base.Custom) : {};
+        out.Custom = Object.assign(baseCustom, partial.Custom);
+      }
     }
     return out;
   }
@@ -18884,10 +18911,14 @@
     if (typeof preset.Background === "string") cad.Background = preset.Background;
     if (Array.isArray(preset.Visibility)) cad.Visibility = preset.Visibility;
     if (Array.isArray(preset.Access)) cad.Access = preset.Access;
-    const custom = cad.Custom && typeof cad.Custom === "object" ? cad.Custom : {};
-    if (typeof preset.customSizeMode === "number") custom.SizeMode = preset.customSizeMode;
-    if (typeof preset.customImageFilter === "string") custom.ImageFilter = preset.customImageFilter;
-    cad.Custom = custom;
+    if (rmPresetHasCustom(preset)) {
+      const custom = cad.Custom && typeof cad.Custom === "object" ? cad.Custom : {};
+      if (typeof preset.customSizeMode === "number") custom.SizeMode = preset.customSizeMode;
+      if (typeof preset.customImageFilter === "string") custom.ImageFilter = preset.customImageFilter;
+      cad.Custom = custom;
+    } else {
+      cad.Custom = null;
+    }
   }
   function legacyApplyAccess(admin, wl, ban) {
     if (document.getElementById("InputAdminList")) {
@@ -18905,7 +18936,7 @@
       ChatAdminData.Ban = ban;
     }
   }
-  function roomPresetToPartial(preset) {
+  function rmRoomPresetToPartial(preset) {
     const partial = {};
     if (typeof preset.Name === "string") partial.Name = preset.Name;
     if (typeof preset.Description === "string") partial.Description = preset.Description;
@@ -18917,10 +18948,14 @@
     if (Array.isArray(preset.Access)) partial.Access = preset.Access.slice();
     if (preset.MapData && typeof preset.MapData === "object") partial.MapData = preset.MapData;
     if (typeof preset.Background === "string") partial.Background = preset.Background;
-    const customPatch = {};
-    if (typeof preset.customSizeMode === "number") customPatch.SizeMode = preset.customSizeMode;
-    if (typeof preset.customImageFilter === "string") customPatch.ImageFilter = preset.customImageFilter;
-    if (Object.keys(customPatch).length) partial.Custom = customPatch;
+    if (rmPresetHasCustom(preset)) {
+      const customPatch = {};
+      if (typeof preset.customSizeMode === "number") customPatch.SizeMode = preset.customSizeMode;
+      if (typeof preset.customImageFilter === "string") customPatch.ImageFilter = preset.customImageFilter;
+      partial.Custom = customPatch;
+    } else {
+      partial.Custom = null;
+    }
     return partial;
   }
   function mergeRoomOnto(target2, preset) {
@@ -18934,10 +18969,12 @@
     if (Array.isArray(preset.Access)) target2.Access = preset.Access;
     if (preset.MapData && typeof preset.MapData === "object") target2.MapData = preset.MapData;
     if (typeof preset.Background === "string") target2.Background = preset.Background;
-    if (typeof preset.customSizeMode === "number" || typeof preset.customImageFilter === "string") {
+    if (rmPresetHasCustom(preset)) {
       if (!target2.Custom || typeof target2.Custom !== "object") target2.Custom = {};
       if (typeof preset.customSizeMode === "number") target2.Custom.SizeMode = preset.customSizeMode;
       if (typeof preset.customImageFilter === "string") target2.Custom.ImageFilter = preset.customImageFilter;
+    } else {
+      target2.Custom = null;
     }
   }
   function rmApplyRoomToEditor(preset) {
@@ -18945,7 +18982,7 @@
     const normalized = rmNormalizeRoomPreset(preset);
     rmSetLastRoomPreset(normalized);
     if (rmOnChatAdmin() && typeof ChatAdminData !== "undefined" && ChatAdminData) {
-      const partial = roomPresetToPartial(normalized);
+      const partial = rmRoomPresetToPartial(normalized);
       if (!importAdminSettings(partial)) {
         legacyApplyRoom(normalized);
       }
@@ -23437,7 +23474,7 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
       }
     } catch (e) {
     }
-    return rmResolveSizeMode("fill");
+    return rmDrawDefaultSizeMode();
   }
   function rmApplyBackgroundEntry(entry, roomDefault) {
     const normalized = rmNormalizeBackgroundEntry(entry);
@@ -25793,6 +25830,13 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
     rmInvalidateStore,
     rmFlushStore,
     rmResetStorageCaches,
+    rmNormalizeRoomPreset,
+    rmPresetHasCustom,
+    rmSliceRoom,
+    rmRoomPresetToPartial,
+    rmToAdminSettings,
+    rmDrawDefaultSizeMode,
+    rmResolveSizeMode,
     importFingerprint: seidrImportFingerprint,
     classifyImportRows: seidrClassifyImportRows,
     uniqueImportName: seidrUniqueImportName,
