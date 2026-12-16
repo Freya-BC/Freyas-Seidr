@@ -106,11 +106,6 @@ export type SeidrSettings = {
 	 * `0` = Preference → Chat → Font Size. Scaled like Club via canvas min-dimension / 1000.
 	 */
 	chatFontSize: number;
-	/**
-	 * When true, clear Club ChatMessage notification badge on window focus or compose focus
-	 * (bypasses vanilla “scrolled to end of chat log” requirement).
-	 */
-	clearUnreadOnFocus: boolean;
 	/** Up to 10 remote custom icons for Actions (URLs). */
 	customActionIcons: SeidrCustomActionIcon[];
 	/** User Actions bag (Activity Menu entries). Normalized in actions/model. */
@@ -369,7 +364,6 @@ export function seidrDefaultSettings(): SeidrSettings {
 		fastOpenActionsSlot: "ItemTorso",
 		chatFont: "",
 		chatFontSize: 0,
-		clearUnreadOnFocus: true,
 		customActionIcons: [],
 		actions: { nextId: 1, list: [] },
 		commands: seidrNormalizeCommandsBag(null),
@@ -433,9 +427,6 @@ export function seidrNormalizeSettings(raw: unknown): SeidrSettings {
 	base.fastOpenActionsSlot = normalizeFastOpenSlot(d.fastOpenActionsSlot);
 	base.chatFont = seidrNormalizeChatFont(d.chatFont);
 	base.chatFontSize = seidrNormalizeChatFontSize(d.chatFontSize);
-	if (typeof d.clearUnreadOnFocus === "boolean") {
-		base.clearUnreadOnFocus = d.clearUnreadOnFocus;
-	}
 	base.customActionIcons = seidrNormalizeCustomActionIcons(d.customActionIcons);
 	base.actions = seidrNormalizeActionsBag(d.actions);
 	base.commands = seidrNormalizeCommandsBag(d.commands);

@@ -108,6 +108,8 @@ export type SeidrCommandsBag = {
 	nextActionId: number;
 	people: SeidrCmdPerson[];
 	actions: SeidrCmdAction[];
+	/** Enables the Chat Commands tab and the two action slash commands. */
+	moduleEnabled: boolean;
 	/** Per-command registration / execute gates (default all true). */
 	enabled: SeidrCmdEnabledMap;
 	/** Dev Fast Select letter+Tab (default true). */
@@ -170,12 +172,21 @@ export function seidrCmdEnableKeyForTag(tag: string): SeidrCmdEnableKey | null {
 	return null;
 }
 
+export function seidrIsActionCommandTag(tag: string): boolean {
+	return tag === "a" || tag === "action";
+}
+
+export function seidrCmdEnabledInBag(bag: SeidrCommandsBag, key: SeidrCmdEnableKey): boolean {
+	return (!seidrIsActionCommandTag(key) || bag.moduleEnabled) && bag.enabled[key] !== false;
+}
+
 export function seidrDefaultCommandsBag(): SeidrCommandsBag {
 	return {
 		nextPersonId: 1,
 		nextActionId: 1,
 		people: [],
 		actions: [],
+		moduleEnabled: false,
 		enabled: seidrDefaultCmdEnabled(),
 		fastSelectEnabled: true,
 		fastSelectKeys: seidrDefaultFastSelectKeys(),
@@ -257,6 +268,7 @@ export function seidrNormalizeCommandsBag(raw: unknown): SeidrCommandsBag {
 	}
 	base.people = people;
 	base.actions = actions;
+	base.moduleEnabled = d.moduleEnabled === true;
 	base.enabled = seidrNormalizeCmdEnabled(d.enabled);
 	if (typeof d.fastSelectEnabled === "boolean") {
 		base.fastSelectEnabled = d.fastSelectEnabled;

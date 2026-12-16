@@ -1,4 +1,4 @@
-/* Seidr v2.2.26 — page-context IIFE. Dev gist / Pages / FUSAM sibling. */
+/* Seidr v2.2.28 — page-context IIFE. Dev gist / Pages / FUSAM sibling. */
 (function () {
 	"use strict";
 	if (window.__SeidrPageLoaded) return;
@@ -42,7 +42,7 @@
   window.Seidr = Seidr;
 
   // src/defaults.ts
-  Seidr.VERSION = "2.2.26";
+  Seidr.VERSION = "2.2.28";
   Seidr.FULL_NAME = "Seidr";
   Seidr.PREFIX = "Seidr_";
   Seidr.HIDDEN = "Seidr";
@@ -2073,12 +2073,19 @@
     if (t === "wardrobe") return "wardrobe";
     return null;
   }
+  function seidrIsActionCommandTag(tag) {
+    return tag === "a" || tag === "action";
+  }
+  function seidrCmdEnabledInBag(bag, key) {
+    return (!seidrIsActionCommandTag(key) || bag.moduleEnabled) && bag.enabled[key] !== false;
+  }
   function seidrDefaultCommandsBag() {
     return {
       nextPersonId: 1,
       nextActionId: 1,
       people: [],
       actions: [],
+      moduleEnabled: false,
       enabled: seidrDefaultCmdEnabled(),
       fastSelectEnabled: true,
       fastSelectKeys: seidrDefaultFastSelectKeys(),
@@ -2154,6 +2161,7 @@
     }
     base.people = people;
     base.actions = actions;
+    base.moduleEnabled = d.moduleEnabled === true;
     base.enabled = seidrNormalizeCmdEnabled(d.enabled);
     if (typeof d.fastSelectEnabled === "boolean") {
       base.fastSelectEnabled = d.fastSelectEnabled;
@@ -2537,7 +2545,6 @@
       fastOpenActionsSlot: "ItemTorso",
       chatFont: "",
       chatFontSize: 0,
-      clearUnreadOnFocus: true,
       customActionIcons: [],
       actions: { nextId: 1, list: [] },
       commands: seidrNormalizeCommandsBag(null),
@@ -2590,9 +2597,6 @@
     base.fastOpenActionsSlot = normalizeFastOpenSlot(d.fastOpenActionsSlot);
     base.chatFont = seidrNormalizeChatFont(d.chatFont);
     base.chatFontSize = seidrNormalizeChatFontSize(d.chatFontSize);
-    if (typeof d.clearUnreadOnFocus === "boolean") {
-      base.clearUnreadOnFocus = d.clearUnreadOnFocus;
-    }
     base.customActionIcons = seidrNormalizeCustomActionIcons(d.customActionIcons);
     base.actions = seidrNormalizeActionsBag(d.actions);
     base.commands = seidrNormalizeCommandsBag(d.commands);
@@ -10162,12 +10166,14 @@
     const trim = String(value || "").trim();
     if (/^[asdp]$/i.test(trim)) {
       const key = trim.toLowerCase();
-      if (bag.fastSelectKeys && bag.fastSelectKeys[key] === false) return null;
+      if (bag.fastSelectKeys[key] === false) return null;
+      if (key === "a" && !seidrCmdEnabledInBag(bag, "action")) return null;
       return LETTER_MAP[key] || null;
     }
     if (trim === "") {
       const empty = bag.fastSelectEmpty || "disabled";
       if (empty === "disabled") return null;
+      if (empty === "action" && !seidrCmdEnabledInBag(bag, "action")) return null;
       return EMPTY_MAP[empty] || null;
     }
     return null;
@@ -10471,8 +10477,7 @@
   function seidrCmdIsEnabled(tag) {
     const key = seidrCmdEnableKeyForTag(tag);
     if (!key) return false;
-    const bag = seidrGetCommandsBag();
-    return bag.enabled[key] !== false;
+    return seidrCmdEnabledInBag(seidrGetCommandsBag(), key);
   }
   function runItemActivity(target2, zone, activityName) {
     const result = seidrRunItemActivity(target2, zone, activityName);
@@ -10608,6 +10613,8 @@
     return true;
   }
   function seidrCmdExecuteLine(msg) {
+    const tag = seidrCmdTagFromLine(msg);
+    if (tag && seidrIsActionCommandTag(tag) && !seidrCmdIsEnabled(tag)) return false;
     const parsed = seidrParseCmdLine(msg);
     if (parsed.ok === false) {
       if (parsed.error !== "Not a Seidr command") seidrCmdWarn(parsed.error);
@@ -10615,7 +10622,7 @@
     }
     if (!seidrCmdIsEnabled(parsed.tag)) {
       const key = seidrCmdEnableKeyForTag(parsed.tag);
-      seidrCmdWarn("/" + parsed.tag + " is disabled in Settings \u2192 General \u2192 Commands" + (key ? " (" + key + ")" : ""));
+      seidrCmdWarn("/" + parsed.tag + " is disabled in Settings \u2192 General \u2192 Chat Commands" + (key ? " (" + key + ")" : ""));
       return true;
     }
     if (parsed.family === "meta") {
@@ -11458,6 +11465,24 @@
   }
 
   // src/commands/runtime.ts
+  var actionCommands = [
+    {
+      Tag: "a",
+      Description: "Seidr: /a <member> <action> \u2014 run a bound activity",
+      Clear: false,
+      Action: function(args) {
+        onCommand("a", args);
+      }
+    },
+    {
+      Tag: "action",
+      Description: "Seidr: /action <member> <action> (Fast Select: a+Tab)",
+      Clear: false,
+      Action: function(args) {
+        onCommand("action", args);
+      }
+    }
+  ];
   function clearInput() {
     try {
       if (typeof ElementValue === "function") ElementValue("InputChat", "");
@@ -11475,6 +11500,7 @@
   }
   function onCommand(fallbackTag, _args) {
     if (!seidrCmdIsEnabled(fallbackTag)) {
+      if (seidrIsActionCommandTag(fallbackTag)) return;
       seidrCmdExecuteLine("/" + fallbackTag);
       clearInput();
       return;
@@ -11494,27 +11520,17 @@
   }
   function seidrRegisterCommands() {
     if (typeof CommandCombine !== "function") return;
-    const en = seidrGetCommandsBag().enabled;
+    seidrCmdAcClose();
+    const bag = seidrGetCommandsBag();
+    const en = bag.enabled;
     const defs = [];
-    if (en.a !== false) {
-      defs.push({
-        Tag: "a",
-        Description: "Seidr: /a <member> <action> \u2014 run a bound activity",
-        Clear: false,
-        Action: function(args) {
-          onCommand("a", args);
-        }
-      });
-    }
-    if (en.action !== false) {
-      defs.push({
-        Tag: "action",
-        Description: "Seidr: /action <member> <action> (Fast Select: a+Tab)",
-        Clear: false,
-        Action: function(args) {
-          onCommand("action", args);
-        }
-      });
+    for (const command of actionCommands) {
+      if (seidrCmdEnabledInBag(bag, command.Tag)) {
+        defs.push(command);
+      } else if (typeof Commands !== "undefined" && Array.isArray(Commands)) {
+        const index = Commands.indexOf(command);
+        if (index !== -1) Commands.splice(index, 1);
+      }
     }
     if (en.strip !== false) {
       defs.push({
@@ -11662,7 +11678,8 @@
         const fromClub = club ? String(club.value || "").trim() : "";
         const fromOverride = override && override.id !== "InputChat" ? String(override.value || "").trim() : "";
         const msg = fromClub || fromOverride;
-        if (seidrCmdIsCommandLine(msg)) {
+        const tag = seidrCmdTagFromLine(msg);
+        if (tag && (!seidrIsActionCommandTag(tag) || seidrCmdIsEnabled(tag))) {
           seidrCmdAcClose();
           seidrCmdExecuteLine(msg);
           clearInput();
@@ -13661,11 +13678,20 @@
     if (t.activity) return seidrCmdActivityPrimarySlot(t.activity);
     return "";
   }
-  function triggerRowHtml(t, index) {
+  function triggerSummary(t) {
+    if (!t.activity) return "Choose an activity";
+    const activity = seidrCmdListAllActivities().find((option2) => option2.id === t.activity)?.label || t.activity;
+    const direction = t.whenIPerform && t.whenOnMe ? "I perform or receive" : t.whenIPerform ? "I perform" : t.whenOnMe ? "On me" : "Disabled";
+    const slot = t.slot ? seidrCmdListSlots().find((option2) => option2.id === t.slot)?.label || t.slot : "Any slot";
+    return [activity, direction, slot].join(" \xB7 ");
+  }
+  function triggerRowHtml(t, index, open) {
     const filterSlot = resolveFilterSlot(t);
     const matchSlot = t.slot || "";
+    const summary = escapeHtml5(triggerSummary(t));
     return [
-      '<div class="seidr-settings-sec" data-rxn-trig="' + index + '" style="margin-top:8px;padding:8px;">',
+      '<details class="seidr-settings-sec" data-rxn-trig="' + index + '"' + (open ? " open" : "") + ' style="margin-top:8px;padding:8px;">',
+      '<summary><span class="seidr-rxn-trigger-summary" title="' + summary + '">' + summary + "</span></summary>",
       '<div class="seidr-settings-field-row">',
       '<span class="seidr-settings-field-label">Filter by Slot</span>',
       "<select data-rxn-trig-filter>" + slotOptionsHtml(filterSlot, "All activities") + "</select>",
@@ -13684,7 +13710,7 @@
       '<label class="seidr-settings-check"><input type="checkbox" data-rxn-trig-onme' + (t.whenOnMe ? " checked" : "") + " /> On me</label>",
       '<button type="button" class="seidr-act-btn seidr-act-btn-danger" data-rxn-trig-del="' + index + '">Remove</button>',
       "</div>",
-      "</div>"
+      "</details>"
     ].join("");
   }
   function applyTriggerSelectValues(root4, activities) {
@@ -13784,6 +13810,32 @@
       "</details>"
     ].join("");
   }
+  function readActivityTrigger(row) {
+    const act2 = row.querySelector("[data-rxn-trig-act]")?.value || "";
+    const filter = row.querySelector("[data-rxn-trig-filter]")?.value || "";
+    const slot = row.querySelector("[data-rxn-trig-slot]")?.value || "";
+    const whenIPerform = !!row.querySelector("[data-rxn-trig-perf]")?.checked;
+    const whenOnMe = !!row.querySelector("[data-rxn-trig-onme]")?.checked;
+    const activity = String(act2).trim();
+    let filterSlot = String(filter).trim();
+    const matchSlot = String(slot).trim();
+    if (!filterSlot && activity) {
+      if (matchSlot && seidrCmdListActivitiesForSlot(matchSlot).some(function(o) {
+        return o.id === activity;
+      })) {
+        filterSlot = matchSlot;
+      } else {
+        filterSlot = seidrCmdActivityPrimarySlot(activity);
+      }
+    }
+    return {
+      activity,
+      whenIPerform,
+      whenOnMe,
+      slot: matchSlot,
+      filterSlot
+    };
+  }
   function readDraftFromDom(root4) {
     if (!draft) return null;
     const nameEl = root4.querySelector("#seidr-rxn-name");
@@ -13796,33 +13848,7 @@
     const onClimax = !!(climaxEl && climaxEl.checked);
     const onDeny = !!root4.querySelector("#seidr-rxn-deny")?.checked;
     const onResist = !!root4.querySelector("#seidr-rxn-resist")?.checked;
-    const activities = [];
-    root4.querySelectorAll("[data-rxn-trig]").forEach(function(row) {
-      const act2 = row.querySelector("[data-rxn-trig-act]")?.value || "";
-      const filter = row.querySelector("[data-rxn-trig-filter]")?.value || "";
-      const slot = row.querySelector("[data-rxn-trig-slot]")?.value || "";
-      const whenIPerform = !!row.querySelector("[data-rxn-trig-perf]")?.checked;
-      const whenOnMe = !!row.querySelector("[data-rxn-trig-onme]")?.checked;
-      const activity = String(act2).trim();
-      let filterSlot = String(filter).trim();
-      const matchSlot = String(slot).trim();
-      if (!filterSlot && activity) {
-        if (matchSlot && seidrCmdListActivitiesForSlot(matchSlot).some(function(o) {
-          return o.id === activity;
-        })) {
-          filterSlot = matchSlot;
-        } else {
-          filterSlot = seidrCmdActivityPrimarySlot(activity);
-        }
-      }
-      activities.push({
-        activity,
-        whenIPerform,
-        whenOnMe,
-        slot: matchSlot,
-        filterSlot
-      });
-    });
+    const activities = Array.from(root4.querySelectorAll("[data-rxn-trig]"), readActivityTrigger);
     const steps = [];
     root4.querySelectorAll("[data-rxn-step]").forEach(function(card) {
       const kind = card.querySelector("[data-rxn-step-kind]")?.value || "say";
@@ -13871,10 +13897,14 @@
     if (!host) return;
     if (!draft) {
       host.innerHTML = "";
+      delete host.dataset.reactionId;
       return;
     }
+    const reactionId = String(draft.id);
+    const expanded = host.dataset.reactionId === reactionId ? Array.from(host.querySelectorAll("[data-rxn-trig]"), (row) => row.open) : [];
+    host.dataset.reactionId = reactionId;
     const firstAnim = seidrListAnimations()[0];
-    const triggersHtml = draft.activities.length ? draft.activities.map(triggerRowHtml).join("") : '<p class="seidr-settings-hint">No activity triggers. Add one, a Phrase, or an orgasm trigger.</p>';
+    const triggersHtml = draft.activities.length ? draft.activities.map((trigger, index) => triggerRowHtml(trigger, index, expanded[index] === true)).join("") : '<p class="seidr-settings-hint">No activity triggers. Add one, a Phrase, or an orgasm trigger.</p>';
     const stepsHtml = draft.steps.map(stepCardHtml).join("");
     host.innerHTML = [
       '<div class="seidr-settings-field-row">',
@@ -13942,6 +13972,7 @@
       next.activities.push(seidrDefaultReactionActivityTrigger());
       draft = next;
       renderEditor(root4);
+      root4.querySelector('[data-rxn-trig="' + (next.activities.length - 1) + '"] summary')?.focus();
     });
     root4.querySelectorAll("[data-rxn-trig-del]").forEach(function(btn3) {
       btn3.addEventListener("click", function() {
@@ -13949,6 +13980,7 @@
         const next = readDraftFromDom(root4);
         if (!next || idx < 0) return;
         next.activities.splice(idx, 1);
+        btn3.closest("[data-rxn-trig]")?.remove();
         draft = next;
         renderEditor(root4);
       });
@@ -13958,7 +13990,9 @@
         const next = readDraftFromDom(root4);
         if (!next) return;
         draft = next;
+        const index = sel.closest("[data-rxn-trig]")?.dataset.rxnTrig;
         renderEditor(root4);
+        root4.querySelector('[data-rxn-trig="' + index + '"] [data-rxn-trig-filter]')?.focus();
       });
     });
     root4.querySelectorAll("[data-rxn-trig-act]").forEach(function(sel) {
@@ -13982,7 +14016,17 @@
           }
         }
         draft = next;
+        const index = sel.closest("[data-rxn-trig]")?.dataset.rxnTrig;
         renderEditor(root4);
+        root4.querySelector('[data-rxn-trig="' + index + '"] [data-rxn-trig-act]')?.focus();
+      });
+    });
+    root4.querySelectorAll("[data-rxn-trig-slot], [data-rxn-trig-perf], [data-rxn-trig-onme]").forEach((input) => {
+      input.addEventListener("change", () => {
+        const row = input.closest("[data-rxn-trig]");
+        const summary = row?.querySelector(".seidr-rxn-trigger-summary");
+        if (!row || !summary) return;
+        summary.textContent = summary.title = triggerSummary(readActivityTrigger(row));
       });
     });
     function addStep(step) {
@@ -15207,6 +15251,9 @@
       "}",
       ".seidr-settings-sec[open] > summary::before { transform: rotate(90deg); }",
       ".seidr-settings-sec[open] > summary { margin-bottom: 8px; }",
+      ".seidr-rxn-trigger-summary {",
+      "  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;",
+      "}",
       ".seidr-settings-sec h3 {",
       "  margin: 0 0 8px; font-size: 11px; letter-spacing: 0.05em;",
       "  text-transform: uppercase; color: var(--seidr-color-d4a017, #d4a017);",
@@ -15701,7 +15748,17 @@
       ".seidr-tour-card-spacer { flex: 1; }",
       ".seidr-tour-primary {",
       "  border-color: rgb(var(--seidr-rgb-d4a017, 212 160 23) / 0.55) !important; color: var(--seidr-color-d4a017, #d4a017) !important;",
-      "}"
+      "}",
+      "#seidr-act-editor > [data-action-section] + [data-action-section] { margin-top: 8px; }",
+      "#seidr-anim-steps { display: grid; gap: 5px; }",
+      ".seidr-animation-step { display: grid; grid-template-columns: 31px minmax(0, 1fr); align-items: start; gap: 4px; position: relative; }",
+      ".seidr-animation-step > details { margin: 0; min-width: 0; }",
+      ".seidr-animation-grip { touch-action: none; cursor: grab; min-width: 30px; min-height: 34px; padding-inline: 5px; }",
+      ".seidr-animation-step[data-dragging] { opacity: .55; }",
+      ".seidr-animation-step[data-dragging] .seidr-animation-grip { cursor: grabbing; }",
+      ".seidr-animation-step[data-drop]::after { content: ''; inset-inline: 0; height: 2px; position: absolute; background: var(--seidr-color-d4a017, #d4a017); pointer-events: none; }",
+      ".seidr-animation-step[data-drop='before']::after { top: -3px; }",
+      ".seidr-animation-step[data-drop='after']::after { bottom: -3px; }"
     ].join("\n");
   }
   function seidrInjectSettingsStyles() {
@@ -16206,120 +16263,6 @@
   Seidr.seidrApplyMapDrawAdvancedMode = seidrApplyMapDrawAdvancedMode;
   Seidr.seidrLoadCommittedMapDrawOffsets = seidrLoadCommittedMapDrawOffsets;
 
-  // src/settings/cheats.ts
-  function seidrCheatYield() {
-    return new Promise(function(resolve) {
-      setTimeout(resolve, 0);
-    });
-  }
-  function seidrCheatAssetDefs() {
-    const family = Player && Player.AssetFamily ? String(Player.AssetFamily) : "Female3DCG";
-    if (family === "Male3DCG" && typeof AssetMale3DCG !== "undefined" && Array.isArray(AssetMale3DCG)) {
-      return AssetMale3DCG;
-    }
-    if (typeof AssetFemale3DCG !== "undefined" && Array.isArray(AssetFemale3DCG)) {
-      return AssetFemale3DCG;
-    }
-    return [];
-  }
-  function seidrCheatOwnsNameGroup(C, name, group) {
-    const inv = C && Array.isArray(C.Inventory) ? C.Inventory : [];
-    for (let i = 0; i < inv.length; i++) {
-      if (inv[i] && inv[i].Name === name && inv[i].Group === group) return true;
-    }
-    return false;
-  }
-  function seidrCheatCollectCatalog(defs) {
-    const out = [];
-    for (let g = 0; g < defs.length; g++) {
-      const group = defs[g];
-      if (!group || !group.Group || !Array.isArray(group.Asset)) continue;
-      const groupName = String(group.Group);
-      for (let a = 0; a < group.Asset.length; a++) {
-        const item = group.Asset[a];
-        if (typeof item === "string" || !item || !item.Name) continue;
-        const id = item.InventoryID;
-        if (typeof id !== "number" || id <= 0) continue;
-        out.push({ Name: String(item.Name), Group: groupName, InventoryID: id });
-      }
-    }
-    return out;
-  }
-  async function seidrCheatAddAllItems(onProgress) {
-    if (typeof Player === "undefined" || !Player) return { ok: false, error: "No player." };
-    if (typeof InventoryAdd !== "function") {
-      return { ok: false, error: "InventoryAdd is not available." };
-    }
-    const defs = seidrCheatAssetDefs();
-    if (defs.length === 0) {
-      return { ok: false, error: "AssetFemale3DCG catalog not loaded." };
-    }
-    const catalog = seidrCheatCollectCatalog(defs);
-    const total = catalog.length;
-    if (total === 0) return { ok: false, error: "No InventoryID assets in catalog." };
-    function report(phase, added, pending, message) {
-      if (!onProgress) return;
-      onProgress({ phase, added, pending, total, message });
-    }
-    report("scan", 0, total, "Scanning inventory\u2026");
-    await seidrCheatYield();
-    const ids = [];
-    const YIELD_EVERY = 200;
-    let processed = 0;
-    for (let i = 0; i < catalog.length; i++) {
-      const row = catalog[i];
-      if (!seidrCheatOwnsNameGroup(Player, row.Name, row.Group)) {
-        InventoryAdd(Player, row.Name, row.Group, false);
-        if (ids.indexOf(row.InventoryID) < 0) ids.push(row.InventoryID);
-      }
-      processed += 1;
-      if (processed % YIELD_EVERY === 0) {
-        report(
-          "add",
-          ids.length,
-          Math.max(0, total - processed),
-          "Adding\u2026 " + processed + "/" + total + " (" + ids.length + " new ids)"
-        );
-        await seidrCheatYield();
-      }
-    }
-    if (ids.length === 0) {
-      report("done", 0, 0, "You already have all items.");
-      return { ok: true, added: 0, missing: 0, total };
-    }
-    report("sync", ids.length, 0, "Syncing inventory (" + ids.length + " new ids)\u2026");
-    await seidrCheatYield();
-    if (typeof ServerPlayerInventorySync === "function") {
-      try {
-        ServerPlayerInventorySync();
-      } catch (_e) {
-      }
-    }
-    let still = 0;
-    for (let j = 0; j < catalog.length; j++) {
-      const row = catalog[j];
-      if (!seidrCheatOwnsNameGroup(Player, row.Name, row.Group)) still += 1;
-    }
-    report(
-      "done",
-      ids.length,
-      still,
-      still === 0 ? "Done. Added " + ids.length + " inventory id(s)." : "Synced " + ids.length + " id(s); " + still + " name(s) still not in inventory."
-    );
-    return {
-      ok: still === 0,
-      added: ids.length,
-      missing: still,
-      total,
-      error: still === 0 ? void 0 : still + " item name(s) still missing after sync."
-    };
-  }
-  function seidrRunGiveAllItems(onProgress) {
-    return seidrCheatAddAllItems(onProgress).catch(function(e) {
-      return { ok: false, error: String(e && e.message ? e.message : e) };
-    });
-  }
-
   // src/settings/chatFont.ts
   var STYLE_ID = "seidr-chat-font";
   var TEXT_SELECTORS = "#TextAreaChatLog, #InputChat";
@@ -16753,10 +16696,15 @@
     const wrap2 = root4.querySelector("#seidr-act-editor");
     if (!wrap2) return;
     if (!draft2) {
+      delete wrap2.dataset.seidrActionId;
       wrap2.innerHTML = '<p class="seidr-settings-hint">Select an action or add a new one.</p>';
       return;
     }
     const a = draft2;
+    const actionId = String(a.id);
+    const expanded = new Set(wrap2.dataset.seidrActionId === actionId ? Array.from(wrap2.querySelectorAll("details[data-action-section][open]"), (detail) => detail.dataset.actionSection) : ["Basic", "Text"]);
+    wrap2.dataset.seidrActionId = actionId;
+    const section = (name) => '<details class="seidr-settings-sec" data-action-section="' + name + '"' + (expanded.has(name) ? " open" : "") + "><summary>" + name + "</summary>";
     const arousal = a.effects.arousal || { enabled: false, activity: "Caress", reverse: false };
     const sound = a.effects.sound || { enabled: false, sound: SEIDR_ACTION_SOUNDS[0] };
     const pose = a.effects.pose || { enabled: false, pose: "Kneel" };
@@ -16770,6 +16718,7 @@
     const iconUrl = seidrResolveIconRef(icon);
     const iconLab = seidrIconLabel(icon);
     wrap2.innerHTML = [
+      section("Basic"),
       '<div class="seidr-settings-field-row">',
       '<span class="seidr-settings-field-label">Name</span>',
       '<input type="text" id="seidr-act-name" maxlength="48" value="' + escapeHtml6(a.name) + '" />',
@@ -16787,12 +16736,8 @@
       "</div>",
       '<p class="seidr-settings-hint" style="margin-top:10px;">Slots (Activity Menu zones)</p>',
       '<div class="seidr-act-slots" id="seidr-act-slots">' + slotChips(a.slots) + "</div>",
-      itemsBlockHtml(a.items || [], a.itemsOnTarget !== false, !!a.itemsOnSource),
-      '<p class="seidr-settings-hint" style="margin-top:10px;">When visible</p>',
-      '<div id="seidr-act-conds">' + groupsHtml(a.conditions.groups) + "</div>",
-      '<div class="seidr-settings-row" style="margin-top:8px;">',
-      '<button type="button" class="seidr-act-btn" id="seidr-act-add-group">+ Or this instead</button>',
-      "</div>",
+      "</details>",
+      section("Text"),
       '<p class="seidr-settings-hint" style="margin-top:10px;">Action text (Club tags, max ' + SEIDR_ACTION_CHAT_MAX + ")</p>",
       '<div class="seidr-act-ph-row" id="seidr-act-ph">' + chatTokenChips() + "</div>",
       `<p class="seidr-settings-hint">Club style: SourceCharacter kisses TargetCharacter's lips. / SourceCharacter touches PronounPossessive arms.</p>`,
@@ -16802,7 +16747,16 @@
       '<label class="seidr-settings-field-label" style="display:block;margin-top:8px;">Self</label>',
       '<textarea id="seidr-act-chat-self" rows="2" maxlength="' + SEIDR_ACTION_CHAT_MAX + '">' + escapeHtml6(chatSelf2) + "</textarea>",
       '<p class="seidr-settings-hint" id="seidr-act-chat-self-count">' + chatSelf2.length + "/" + SEIDR_ACTION_CHAT_MAX + "</p>",
-      '<p class="seidr-settings-hint" style="margin-top:10px;">Effects</p>',
+      "</details>",
+      section("Conditions"),
+      itemsBlockHtml(a.items || [], a.itemsOnTarget !== false, !!a.itemsOnSource),
+      '<p class="seidr-settings-hint" style="margin-top:10px;">When visible</p>',
+      '<div id="seidr-act-conds">' + groupsHtml(a.conditions.groups) + "</div>",
+      '<div class="seidr-settings-row" style="margin-top:8px;">',
+      '<button type="button" class="seidr-act-btn" id="seidr-act-add-group">+ Or this instead</button>',
+      "</div>",
+      "</details>",
+      section("Effects"),
       '<div class="seidr-settings-row">',
       '<label><input type="checkbox" id="seidr-act-arousal-on"' + (arousal.enabled ? " checked" : "") + " /> Add arousal</label>",
       "</div>",
@@ -16824,6 +16778,7 @@
       '<select id="seidr-act-anim">' + animationEffectOpts(animFx.animationId || 0) + "</select>",
       "</div>",
       '<p class="seidr-settings-hint">Play a Settings \u2192 Animations clip or Wiggle on you when this action runs (self only).</p>',
+      "</details>",
       '<div class="seidr-settings-row seidr-settings-draw-actions" style="margin-top:12px;">',
       '<button type="button" class="seidr-act-btn" id="seidr-act-save">Save action</button>',
       '<button type="button" class="seidr-act-btn seidr-act-btn-danger" id="seidr-act-delete">Delete</button>',
@@ -17589,6 +17544,98 @@
   }
   Seidr.refreshOpenActivityMenuIcons = refreshOpenActivityMenuIcons;
 
+  // src/animations/stepOrder.ts
+  function seidrBindAnimationStepOrder(list, move) {
+    list.addEventListener("keydown", (event) => {
+      const handle = event.target.closest("[data-anim-grip]");
+      if (!handle || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+      event.preventDefault();
+      const from = Number(handle.dataset.animGrip);
+      move(from, from + (event.key === "ArrowUp" ? -1 : 1));
+    });
+    list.addEventListener("pointerdown", (event) => {
+      const handle = event.target.closest("[data-anim-grip]");
+      if (!handle || handle.disabled || !event.isPrimary || event.button !== 0) return;
+      const source = handle.closest(".seidr-animation-step");
+      const from = Number(handle.dataset.animGrip);
+      const rows = Array.from(list.children);
+      const viewport = list.closest(".seidr-settings-body");
+      const controller = new AbortController();
+      const { pointerId, clientX: startX, clientY: startY } = event;
+      const options = { signal: controller.signal };
+      let marker = null;
+      let slot = -1;
+      let dragging2 = false;
+      let frame = 0;
+      let x = startX;
+      let y = startY;
+      const finish = () => {
+        controller.abort();
+        cancelAnimationFrame(frame);
+        delete source.dataset.dragging;
+        if (marker) delete marker.dataset.drop;
+        if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+      };
+      const update = () => {
+        if (marker) delete marker.dataset.drop;
+        marker = null;
+        slot = -1;
+        const rect = list.getBoundingClientRect();
+        const visible = viewport.getBoundingClientRect();
+        if (x < rect.left - 10 || x > rect.right + 10 || y < Math.max(rect.top - 10, visible.top) || y > Math.min(rect.bottom + 10, visible.bottom)) return;
+        const at = rows.findIndex((row) => {
+          const { top, height } = row.getBoundingClientRect();
+          return y < top + height / 2;
+        });
+        const position = at === -1 ? rows.length : at;
+        if (position === from || position === from + 1) return;
+        slot = position;
+        marker = rows[at === -1 ? rows.length - 1 : at];
+        marker.dataset.drop = at === -1 ? "after" : "before";
+      };
+      const scroll = () => {
+        frame = 0;
+        const { top, bottom } = viewport.getBoundingClientRect();
+        const before = viewport.scrollTop;
+        if (y >= top && y < top + 28) viewport.scrollTop -= Math.ceil((top + 28 - y) / 3);
+        if (y <= bottom && y > bottom - 28) viewport.scrollTop += Math.ceil((y - bottom + 28) / 3);
+        update();
+        if (viewport.scrollTop !== before) frame = requestAnimationFrame(scroll);
+      };
+      handle.setPointerCapture(pointerId);
+      document.addEventListener("pointermove", (e) => {
+        if (e.pointerId !== pointerId) return;
+        if (!list.isConnected || e.pointerType === "mouse" && !(e.buttons & 1)) {
+          finish();
+          return;
+        }
+        x = e.clientX;
+        y = e.clientY;
+        if (!dragging2 && Math.hypot(x - startX, y - startY) < 5) return;
+        dragging2 = true;
+        source.dataset.dragging = "";
+        e.preventDefault();
+        update();
+        if (!frame) frame = requestAnimationFrame(scroll);
+      }, options);
+      document.addEventListener("pointerup", (e) => {
+        if (e.pointerId !== pointerId) return;
+        x = e.clientX;
+        y = e.clientY;
+        if (dragging2) update();
+        finish();
+        if (list.isConnected && slot >= 0) move(from, slot > from ? slot - 1 : slot);
+      }, options);
+      document.addEventListener("pointercancel", (e) => {
+        if (e.pointerId === pointerId) finish();
+      }, options);
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") finish();
+      }, options);
+      window.addEventListener("blur", finish, options);
+    });
+  }
+
   // src/animations/io.ts
   function aniPrefix() {
     return Seidr.ANI_LZ_PREFIX || "SeidrAni1:";
@@ -18035,7 +18082,7 @@
     });
     return { id: draft3.id, name, kind: "clip", steps, chatText };
   }
-  function renderEditor3(root4) {
+  function renderEditor3(root4, openSteps) {
     const wrap2 = root4.querySelector("#seidr-anim-editor");
     if (!wrap2) return;
     if (!draft3 || seidrAnimIsWiggle(draft3)) {
@@ -18050,7 +18097,14 @@
       '<input type="text" id="seidr-anim-name" maxlength="40" value="' + escapeHtml7(draft3.name) + '" />',
       "</div>",
       '<p class="seidr-settings-hint" style="margin-top:8px;">Steps ' + draft3.steps.length + "/" + SEIDR_ANIM_STEPS_MAX + " \xB7 Wait total " + total.toFixed(2) + "s / " + SEIDR_ANIM_WAIT_TOTAL_MAX + "s</p>",
-      '<div id="seidr-anim-steps">' + draft3.steps.map(stepCardHtml2).join("") + "</div>",
+      '<div id="seidr-anim-steps">' + draft3.steps.map(
+        (step, index) => `<div class="seidr-animation-step">
+				<button type="button" class="seidr-act-btn seidr-animation-grip" data-anim-grip="${index}"
+					aria-label="Reorder step ${index + 1}" title="Drag or use \u2191 and \u2193 to reorder"${draft3.steps.length < 2 ? " disabled" : ""}>\u283F</button>
+				${stepCardHtml2(step, index)}
+			</div>`
+      ).join("") + "</div>",
+      draft3.steps.length > 1 ? '<p class="seidr-settings-hint">Drag the handle or use \u2191 and \u2193 on it.</p>' : "",
       '<div class="seidr-settings-row" style="margin-top:10px;gap:8px;display:flex;flex-wrap:wrap;">',
       '<button type="button" class="seidr-act-btn" id="seidr-anim-add-pose">+ Pose</button>',
       '<button type="button" class="seidr-act-btn" id="seidr-anim-add-face">+ Face</button>',
@@ -18067,6 +18121,25 @@
       "</div>",
       '<p class="seidr-cmd-msg" id="seidr-anim-msg"></p>'
     ].join("");
+    const steps = wrap2.querySelector("#seidr-anim-steps");
+    if (openSteps) {
+      steps.querySelectorAll("[data-anim-step]").forEach((detail, index) => {
+        detail.open = openSteps[index] ?? true;
+      });
+    }
+    seidrBindAnimationStepOrder(steps, (from, to) => {
+      const cur = readDraftFromDom3(root4);
+      if (!cur || from === to || to < 0 || to >= cur.steps.length) return;
+      const expanded = Array.from(steps.querySelectorAll("[data-anim-step]"), (detail) => detail.open);
+      const [step] = cur.steps.splice(from, 1);
+      const [wasOpen] = expanded.splice(from, 1);
+      cur.steps.splice(to, 0, step);
+      expanded.splice(to, 0, wasOpen);
+      draft3 = cur;
+      renderEditor3(root4, expanded);
+      root4.querySelector(`[data-anim-grip="${to}"]`)?.focus();
+      setMsg4(root4, "Step moved to position " + (to + 1));
+    });
     wireEditor2(root4);
   }
   function openAnimation(root4, id) {
@@ -20876,7 +20949,7 @@
     },
     {
       title: "Drawing, Arousal & Storage",
-      blurb: "Pull/cuddle Drawing (+ Advanced/Sync), Map Cuddle for map rooms, Names/Who, optional chat font, arousal bar modes, and ExtensionSettings usage vs the soft cap.",
+      blurb: "Cuddle offsets for the lineup and map, Advanced Drawing and Sync, Names/Who, chat font, arousal bars, and Storage under About.",
       docPath: "/docs/view.html#SETTINGS"
     }
   ];
@@ -20929,6 +21002,13 @@
       "</div>",
       "</div>",
       "</div>",
+      '<details class="seidr-settings-sec">',
+      "<summary>Storage</summary>",
+      '<p class="seidr-settings-hint" id="seidr-set-storage-total">\u2014</p>',
+      '<div class="seidr-set-storage-bar" aria-hidden="true"><div class="seidr-set-storage-bar-fill" id="seidr-set-storage-bar"></div></div>',
+      '<div class="seidr-set-storage-rows" id="seidr-set-storage-rows"></div>',
+      '<p class="seidr-settings-hint" id="seidr-set-storage-maps-hint"></p>',
+      "</details>",
       '<details class="seidr-settings-sec" open>',
       "<summary>Documentation</summary>",
       '<p class="seidr-settings-hint">Short summaries below. More opens the full player guide on GitHub Pages. Use Tutorial (above) anytime for a guided walkthrough of Settings and chat autocomplete.</p>',
@@ -21085,10 +21165,8 @@
       '<button type="button" id="seidr-set-open-rm">Open Room Manager</button>',
       "</div>",
       '<p class="seidr-settings-hint" id="seidr-set-open-rm-msg"></p>',
-      "</details>",
-      '<details class="seidr-settings-sec">',
-      "<summary>Launcher position</summary>",
-      '<div class="seidr-settings-row">',
+      '<div class="seidr-settings-field-row">',
+      '<label class="seidr-settings-field-label" for="seidr-set-rm-pos">Launcher Position:</label>',
       '<select id="seidr-set-rm-pos">' + opts4 + "</select>",
       "</div>",
       '<p class="seidr-settings-hint">Default placement in a room. Chat positions sit left of the chat window. Drag still overrides for this session.</p>',
@@ -21108,7 +21186,8 @@
       '<p class="seidr-settings-hint">Default placement (defaults to Chat Bottom). Drag saves on this device only.</p>',
       "</details>",
       '<details class="seidr-settings-sec">',
-      "<summary>Drawing</summary>",
+      "<summary>Cuddle</summary>",
+      "<h3>Lineup Cuddle</h3>",
       '<p class="seidr-settings-hint">Echo pair spacing: Pull X is half-gap from center (hub shifts on one-side pull). Pull Y raises both sides. Cuddle moves the holder. Models only \u2014 hitboxes stay put. Save Drawing to keep.</p>',
       '<div id="seidr-set-draw-normal" class="seidr-settings-draw-block">',
       poseRow("pull", "Pull"),
@@ -21144,9 +21223,7 @@
       '<button type="button" id="seidr-set-draw-save">Save Drawing</button>',
       "</div>",
       '<p class="seidr-settings-hint" id="seidr-set-draw-msg"></p>',
-      "</details>",
-      '<details class="seidr-settings-sec">',
-      "<summary>Map Cuddle</summary>",
+      "<h3>Map Cuddle</h3>",
       '<p class="seidr-settings-hint">Map-room only. Pull / Cuddle offsets (\u2212400\u2026400), scaled by map zoom. Hub stays on its tile. No Advanced Mode or Sync. Activity / restraint menus are unchanged. Save Map Cuddle to keep.</p>',
       '<div id="seidr-set-map-draw-normal" class="seidr-settings-draw-block">',
       mapPoseRow("pull", "Pull"),
@@ -21188,16 +21265,12 @@
       "</div>",
       '<p class="seidr-settings-hint">Typeface and size for Club chat log and compose box. Empty font uses Preference \u2192 Graphics \u2192 Font (unavailable names fall back to that). Size uses Club base units \u2014 Small 28 / Medium 36 / Large 44; <code>0</code> or empty uses Preference \u2192 Chat \u2192 Font Size. Does not change canvas nicknames or menus.</p>',
       "</details>",
-      '<details class="seidr-settings-sec">',
-      "<summary>Unread badge</summary>",
-      '<div class="seidr-settings-row">',
-      '<label><input type="checkbox" id="seidr-set-clear-unread" /> Clear unread badge when focusing chat</label>',
-      "</div>",
-      '<p class="seidr-settings-hint">Clears Club\u2019s Chat Message tab/favicon count when you return to this tab or focus the chat compose box \u2014 even if the log is scrolled up. Does not affect Friend List / beep unread.</p>',
-      "</details>",
       '<details class="seidr-settings-sec" data-seidr-tour="commands-enable">',
-      "<summary>Commands</summary>",
-      '<p class="seidr-settings-hint">Enable or disable Seidr chat commands. Off = not registered / ignored.</p>',
+      "<summary>Chat Commands</summary>",
+      '<div class="seidr-settings-row">',
+      '<label><input type="checkbox" id="seidr-set-cmd-module" /> Activate Chat Commands Module</label>',
+      "</div>",
+      '<p class="seidr-settings-hint">Enables the Chat Commands tab and the /a and /action shortcuts. Manage individual commands below.</p>',
       '<div id="seidr-set-cmd-enable">' + SEIDR_CMD_ENABLE_LABELS.map(function(row) {
         return '<div class="seidr-settings-row"><label><input type="checkbox" data-seidr-cmd-en="' + row.key + '" /> ' + row.label + "</label></div>";
       }).join("") + "</div>",
@@ -21228,21 +21301,6 @@
         '<p class="seidr-settings-hint">Letter checkboxes gate a/s/d/p + Tab. Empty Tab uses the dropdown (Disabled = Club Tab).</p>'
       ].join("") : "",
       '<p class="seidr-settings-hint" id="seidr-set-cmd-en-msg"></p>',
-      "</details>",
-      '<details class="seidr-settings-sec">',
-      "<summary>Cheats</summary>",
-      '<p class="seidr-settings-hint">Self only. Adds every missing Club inventory item, then syncs once.</p>',
-      '<div class="seidr-settings-row">',
-      '<button type="button" id="seidr-set-cheat-all-items">Give all Items</button>',
-      "</div>",
-      '<p class="seidr-settings-hint" id="seidr-set-cheat-all-items-msg"></p>',
-      "</details>",
-      '<details class="seidr-settings-sec" open>',
-      "<summary>Storage</summary>",
-      '<p class="seidr-settings-hint" id="seidr-set-storage-total">\u2014</p>',
-      '<div class="seidr-set-storage-bar" aria-hidden="true"><div class="seidr-set-storage-bar-fill" id="seidr-set-storage-bar"></div></div>',
-      '<div class="seidr-set-storage-rows" id="seidr-set-storage-rows"></div>',
-      '<p class="seidr-settings-hint" id="seidr-set-storage-maps-hint"></p>',
       "</details>"
     ].join("");
   }
@@ -21304,7 +21362,7 @@
       tabs.innerHTML = [
         '<button type="button" class="seidr-settings-tab seidr-settings-tab-on" data-seidr-tab="general">General</button>',
         showActions ? '<button type="button" class="seidr-settings-tab" data-seidr-tab="actions">Actions</button>' : "",
-        showCommands ? '<button type="button" class="seidr-settings-tab" data-seidr-tab="commands">Commands</button>' : "",
+        showCommands ? '<button type="button" class="seidr-settings-tab" data-seidr-tab="commands">Chat Commands</button>' : "",
         showAnimations ? '<button type="button" class="seidr-settings-tab" data-seidr-tab="animations">Animations</button>' : "",
         showReactions ? '<button type="button" class="seidr-settings-tab" data-seidr-tab="reaction">Reaction</button>' : "",
         showMaps ? '<button type="button" class="seidr-settings-tab" data-seidr-tab="maps">Maps</button>' : "",
@@ -21322,6 +21380,7 @@
       showMaps ? '<div class="seidr-settings-pane" id="seidr-settings-pane-maps" data-seidr-pane="maps"></div>' : "",
       '<div class="seidr-settings-pane" id="seidr-settings-pane-about" data-seidr-pane="about"></div>'
     ].join("");
+    updateChatCommandsModuleUi(seidrGetCommandsBag().moduleEnabled);
     if (showActions) {
       const actPane = $2("seidr-settings-pane-actions");
       if (actPane) seidrBuildActionsTab(actPane);
@@ -21352,10 +21411,24 @@
       });
     });
   }
+  function updateChatCommandsModuleUi(enabled) {
+    const toggle = $2("seidr-set-cmd-module");
+    if (toggle) toggle.checked = enabled;
+    document.querySelectorAll('[data-seidr-cmd-en="a"], [data-seidr-cmd-en="action"]').forEach((input) => {
+      input.disabled = !enabled;
+    });
+    const tab = document.querySelector('[data-seidr-tab="commands"]');
+    if (!tab) return;
+    tab.hidden = !enabled;
+    if (!enabled && tab.classList.contains("seidr-settings-tab-on")) seidrSelectSettingsTab("general");
+  }
   function seidrSelectSettingsTab(tab) {
     const body = $2("seidr-settings-body");
     const tabs = $2("seidr-settings-tabs");
     if (!body || !tab) return;
+    if (tab === "commands" && (Seidr.SHOW_COMMANDS === false || !seidrGetCommandsBag().moduleEnabled)) {
+      tab = "general";
+    }
     const tabRoot = tabs || body;
     tabRoot.querySelectorAll(".seidr-settings-tab").forEach(function(t) {
       t.classList.toggle("seidr-settings-tab-on", t.getAttribute("data-seidr-tab") === tab);
@@ -21369,6 +21442,7 @@
       } catch (e) {
       }
     }
+    if (tab === "about") seidrRefreshStorageUi();
   }
   function setDrawMsg(text) {
     const el3 = $2("seidr-set-draw-msg");
@@ -21585,7 +21659,6 @@
     const fos = $2("seidr-set-fast-open-slot");
     const cf = $2("seidr-set-chat-font");
     const cfs = $2("seidr-set-chat-font-size");
-    const cu = $2("seidr-set-clear-unread");
     if (en) en.checked = !!s.roomManagerEnabled;
     if (qm) qm.checked = s.showQuickmenuButton !== false;
     if (pos) pos.value = s.launcherPosition;
@@ -21601,12 +21674,12 @@
     if (fos) fos.value = s.fastOpenActionsSlot || "ItemTorso";
     if (cf) cf.value = s.chatFont || "";
     if (cfs) cfs.value = s.chatFontSize > 0 ? String(s.chatFontSize) : "";
-    if (cu) cu.checked = s.clearUnreadOnFocus !== false;
     seidrBeginDrawDraft();
     seidrBeginMapDrawDraft();
     seidrRefreshStorageUi();
     try {
       const bag = seidrGetCommandsBag();
+      updateChatCommandsModuleUi(bag.moduleEnabled);
       document.querySelectorAll("[data-seidr-cmd-en]").forEach(function(el3) {
         const key = el3.getAttribute("data-seidr-cmd-en");
         if (!key) return;
@@ -21695,7 +21768,6 @@
     const fos = $2("seidr-set-fast-open-slot");
     const cf = $2("seidr-set-chat-font");
     const cfs = $2("seidr-set-chat-font-size");
-    const cu = $2("seidr-set-clear-unread");
     const openRm = $2("seidr-set-open-rm");
     const openMsg = $2("seidr-set-open-rm-msg");
     function persist() {
@@ -21714,8 +21786,7 @@
         fastOpenActionsModifier: fom && fom.value ? fom.value : "Shift",
         fastOpenActionsSlot: fos && fos.value ? fos.value : "ItemTorso",
         chatFont: cf ? cf.value : "",
-        chatFontSize: seidrNormalizeChatFontSize(cfs ? cfs.value : 0),
-        clearUnreadOnFocus: !!(cu && cu.checked)
+        chatFontSize: seidrNormalizeChatFontSize(cfs ? cfs.value : 0)
       };
       const saved = seidrSaveSettings(patch);
       if (saved.ok) {
@@ -21739,7 +21810,6 @@
     if (fo) fo.addEventListener("change", persist);
     if (fos) fos.addEventListener("change", persist);
     if (fom) fom.addEventListener("change", persist);
-    if (cu) cu.addEventListener("change", persist);
     if (cf) {
       cf.addEventListener("change", persist);
       cf.addEventListener("blur", persist);
@@ -21764,6 +21834,23 @@
         cfs.value = n > 0 ? String(n) : "";
         persist();
       });
+    });
+    const moduleToggle = $2("seidr-set-cmd-module");
+    moduleToggle?.addEventListener("change", () => {
+      const previous = seidrGetCommandsBag();
+      const enabled = moduleToggle.checked;
+      const saved = seidrSaveCommandsBag({ ...previous, moduleEnabled: enabled });
+      const msg = $2("seidr-set-cmd-en-msg");
+      if (!saved.ok) {
+        seidrGetSettings().commands = previous;
+        moduleToggle.checked = previous.moduleEnabled;
+        if (msg) msg.textContent = saved.error || "Save failed";
+        return;
+      }
+      updateChatCommandsModuleUi(enabled);
+      Seidr.registerCommands?.();
+      if (msg) msg.textContent = "Saved";
+      onChange?.();
     });
     function persistCmdEnable() {
       const bag = seidrGetCommandsBag();
@@ -21833,27 +21920,6 @@
         if (openMsg) openMsg.textContent = "";
         if (typeof Seidr.rmOpenPanel === "function") Seidr.rmOpenPanel();
         else if (openMsg) openMsg.textContent = "Room Manager unavailable.";
-      });
-    }
-    const cheatAll = $2("seidr-set-cheat-all-items");
-    const cheatMsg = $2("seidr-set-cheat-all-items-msg");
-    if (cheatAll) {
-      cheatAll.addEventListener("click", function() {
-        if (cheatAll.disabled) return;
-        if (!window.confirm("Add all Club items to your inventory?")) return;
-        cheatAll.disabled = true;
-        if (cheatMsg) cheatMsg.textContent = "Scanning inventory\u2026";
-        seidrRunGiveAllItems(function(p) {
-          if (cheatMsg) cheatMsg.textContent = p.message;
-        }).then(function(r) {
-          cheatAll.disabled = false;
-          if (!cheatMsg) return;
-          if (r && r.ok) {
-            cheatMsg.textContent = r.added === 0 ? "You already have all items." : "Done. Added " + (r.added != null ? r.added : 0) + " inventory id(s) (catalog " + (r.total != null ? r.total : "?") + ").";
-          } else {
-            cheatMsg.textContent = (r && r.error || "Failed.") + (r && r.added != null ? " Targeted " + r.added + " id(s)." : "");
-          }
-        });
       });
     }
     function onDrawLive() {
@@ -22178,7 +22244,7 @@
     seidrEnsureSettingsShell();
     if (!panel2) return;
     seidrRefreshSettingsUi();
-    panel2.querySelectorAll("details").forEach(function(d) {
+    panel2.querySelectorAll("details:not([data-action-section])").forEach(function(d) {
       d.removeAttribute("open");
     });
     panel2.classList.add("seidr-settings-open");
@@ -23556,6 +23622,27 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
 
   // src/roomManager/ui.ts
   var msgTimer = null;
+  function lastLoadKey() {
+    const id = typeof Player !== "undefined" && Player && Player.MemberNumber != null ? Player.MemberNumber : "0";
+    return "SeidrRmLastLoad_" + id;
+  }
+  function readLastLoad() {
+    try {
+      const raw = localStorage.getItem(lastLoadKey());
+      if (!raw) return {};
+      const d = JSON.parse(raw);
+      return d && typeof d === "object" ? d : {};
+    } catch (e) {
+      return {};
+    }
+  }
+  function writeLastLoad(partial) {
+    try {
+      const next = Object.assign({}, readLastLoad(), partial);
+      localStorage.setItem(lastLoadKey(), JSON.stringify(next));
+    } catch (e) {
+    }
+  }
   function $3(id) {
     return document.getElementById(id);
   }
@@ -23865,7 +23952,8 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
     wrap2.classList.toggle("seidr-rm-hidden", !show);
     if (!show || !sel) return;
     const maps = rmListAllMaps();
-    const prevId = sel.value;
+    const last = readLastLoad();
+    const prevId = sel.value || last.mapId || "";
     sel.innerHTML = "";
     maps.forEach(function(m) {
       const opt = document.createElement("option");
@@ -23880,7 +23968,10 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
     } else if (maps.length) {
       sel.value = maps[0].id;
     }
-    fillVersionSelect(sel.value || null);
+    const verSel = $3("seidr-rm-ver-sel");
+    const curVer = verSel && verSel.value ? verSel.value : "";
+    const preferVer = curVer || (sel.value && sel.value === last.mapId ? last.verId || null : null);
+    fillVersionSelect(sel.value || null, preferVer);
   }
   function rmBuildPanelBody() {
     const body = $3("seidr-rm-body");
@@ -23991,6 +24082,7 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
             return;
           }
           rmApplyRoomToEditor(preset);
+          writeLastLoad({ room: sel.value });
           if (rmInLiveRoom()) {
             const u = rmUpdateLiveRoom();
             setMsg6(u.ok ? "Room config loaded + updated" : u.error || "Applied to editor");
@@ -24066,6 +24158,7 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
             return;
           }
           rmApplyAccessToEditor(preset);
+          writeLastLoad({ access: sel.value });
           if (rmInLiveRoom()) {
             const u = rmUpdateLiveRoom();
             setMsg6(u.ok ? "Access loaded + room updated" : u.error || "Applied");
@@ -24182,6 +24275,7 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
             { title: "Load map", confirmLabel: "Load" }
           )) return;
           const r = rmLoadMapVersion(mapId, verId);
+          if (r.ok) writeLastLoad({ mapId, verId });
           setMsg6(r.ok ? "Map version loaded" : r.error || "Failed");
         } else if (act2 === "map-delete-ver") {
           const mapId = selectedRmMapId();
@@ -24252,10 +24346,13 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
   }
   function rmRefreshUi() {
     const store = rmGetStore();
+    const last = readLastLoad();
     const roomSel = $3("seidr-rm-room-sel");
-    const prevRoom = roomSel ? roomSel.value : "";
+    const accessSel = $3("seidr-rm-access-sel");
+    const prevRoom = roomSel && roomSel.value || last.room || "";
+    const prevAccess = accessSel && accessSel.value || last.access || "";
     fillSelect(roomSel, Object.keys(store.room).sort(), prevRoom);
-    fillSelect($3("seidr-rm-access-sel"), Object.keys(store.access).sort());
+    fillSelect(accessSel, Object.keys(store.access).sort(), prevAccess);
     const preset = selectedRoomPreset();
     if (preset) rmSetLastRoomPreset(preset);
     renderBgGrid();
@@ -25039,73 +25136,6 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
   Seidr.rmUpdateLauncherVisibility = rmUpdateLauncherVisibility;
   Seidr.rmRelayoutLauncher = rmRelayoutLauncher;
 
-  // src/settings/clearUnreadOnFocus.ts
-  var CHAT_MESSAGE = "ChatMessage";
-  var DEBOUNCE_MS = 100;
-  var COMPOSE_IDS = { InputChat: true, "fbm-fc-input": true };
-  var installed7 = false;
-  var debounceTimer = null;
-  var onWindowFocus = null;
-  var onFocusIn = null;
-  function chatMessageEventType() {
-    try {
-      if (NotificationEventType && typeof NotificationEventType.CHATMESSAGE === "string") {
-        return NotificationEventType.CHATMESSAGE;
-      }
-    } catch (e) {
-    }
-    return CHAT_MESSAGE;
-  }
-  function clearChatMessageBadge() {
-    try {
-      const s = seidrGetSettings();
-      if (s.clearUnreadOnFocus === false) return;
-      if (typeof NotificationReset !== "function") return;
-      NotificationReset(chatMessageEventType());
-    } catch (e) {
-    }
-  }
-  function scheduleClear() {
-    if (debounceTimer != null) clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(function() {
-      debounceTimer = null;
-      clearChatMessageBadge();
-    }, DEBOUNCE_MS);
-  }
-  function seidrUninstallClearUnreadOnFocus() {
-    if (debounceTimer != null) {
-      clearTimeout(debounceTimer);
-      debounceTimer = null;
-    }
-    if (onWindowFocus) {
-      window.removeEventListener("focus", onWindowFocus);
-      onWindowFocus = null;
-    }
-    if (onFocusIn) {
-      document.removeEventListener("focusin", onFocusIn);
-      onFocusIn = null;
-    }
-    installed7 = false;
-  }
-  function seidrInstallClearUnreadOnFocus() {
-    if (installed7) return;
-    installed7 = true;
-    onWindowFocus = function() {
-      scheduleClear();
-    };
-    onFocusIn = function(ev) {
-      const t = ev.target;
-      if (!t || !(t instanceof Element)) return;
-      const id = t.id || "";
-      if (!COMPOSE_IDS[id]) return;
-      scheduleClear();
-    };
-    window.addEventListener("focus", onWindowFocus);
-    document.addEventListener("focusin", onFocusIn);
-  }
-  Seidr.installClearUnreadOnFocus = seidrInstallClearUnreadOnFocus;
-  Seidr.uninstallClearUnreadOnFocus = seidrUninstallClearUnreadOnFocus;
-
   // src/settings/tutorial.ts
   var tourRoot = null;
   var tourHole = null;
@@ -25205,7 +25235,7 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
   }
   function buildSteps() {
     const showActions = Seidr.SHOW_ACTIONS !== false;
-    const showCommands = Seidr.SHOW_COMMANDS !== false;
+    const showCommands = () => Seidr.SHOW_COMMANDS !== false && seidrGetCommandsBag().moduleEnabled;
     const showAnimations = Seidr.SHOW_COMMANDS !== false;
     const showMaps = rmIsShown();
     const steps = [
@@ -25260,7 +25290,7 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
       {
         title: "Command toggles",
         blocks: [
-          "This General \u2192 Commands section turns each slash command on or off. Off means it is not registered and chat ignores it.",
+          "Use Activate Chat Commands Module to show the Chat Commands tab and enable /a and /action. The switches below control individual shortcuts and Club chat assists.",
           "Keep /seidr on so you can always reopen settings. /a, /strip, /poses, /animation, and /roommanager can be toggled to taste.",
           "Fast Select (when shown): type a letter then Tab to jump into a command. Empty Tab picks what bare Tab does. Last successful /a /strip /poses target is preferred in member autocomplete."
         ],
@@ -25276,15 +25306,13 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
         }
       },
       {
-        title: "Commands \u2014 People",
+        title: "Chat Commands \u2014 People",
         blocks: [
           "People are short aliases for Member Numbers. Add someone once, then type their alias in /a instead of the full number.",
           "Click Add person, set Alias (the name you type) and Member number, then Save person. Pick existing entries from the Person dropdown to edit or delete.",
           "Aliases also help when several people share a display name \u2014 Seidr resolves the Member ID you saved."
         ],
-        when: function() {
-          return showCommands;
-        },
+        when: showCommands,
         prepare: function() {
           seidrOpenSettings();
           seidrSelectSettingsTab("commands");
@@ -25299,15 +25327,13 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
         }
       },
       {
-        title: "Commands \u2014 Actions",
+        title: "Chat Commands \u2014 Actions",
         blocks: [
           "Actions are named shortcuts to a Club / Seidr / mod activity on a body slot. You call them with /a <person> <action-name>.",
           "Click Add action, then set: Name (what you type after the person), Slot (e.g. ItemTorso), and Activity (the menu entry on that slot). Save action when done.",
           "Pick Slot first \u2014 the Activity list only shows what that zone can run. Edit or delete via the Action dropdown. /strip and /poses do not need these bindings."
         ],
-        when: function() {
-          return showCommands;
-        },
+        when: showCommands,
         prepare: function() {
           seidrOpenSettings();
           seidrSelectSettingsTab("commands");
@@ -25323,6 +25349,7 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
       },
       {
         title: "Autocomplete",
+        when: () => showCommands() && seidrCmdIsEnabled("a"),
         blocks: [
           "In chat, type /a then space and press Tab. A list of people (aliases + room) appears; arrows or W/S move, Enter or E accepts, Esc closes.",
           "After a person, Tab again for your saved Actions. The same Tab flow works for /strip, /poses (/p), and /animation (/ani).",
@@ -25356,7 +25383,7 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
       {
         title: "Actions tab",
         blocks: [
-          "Custom Actions appear in the Club Activity Menu (up to 50). They are separate from Commands \u2192 Actions (those are /a shortcuts).",
+          "Custom Actions appear in the Club Activity Menu (up to 50). They are separate from Chat Commands \u2192 Actions (those are /a shortcuts).",
           "Each entry can have chat lines, audience conditions, icons, sound, pose, and arousal effects. Use the dropdown to pick an entry; Save when you edit.",
           "Export / import shares your bag with another character or friend. See About \u2192 Custom Actions docs for the full condition list."
         ],
@@ -25701,7 +25728,7 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
     title: "A big Seidr update!",
     items: [
       { title: "Action Wheel", body: "Right-click a character in a room or on a map for quick access to activities. Arrange your favorite actions and icons in the Wheel Designer, and switch between wheels using the arrows. You can also change the opening gesture under General \u2192 Action Wheel." },
-      { title: "Map Cuddle", body: "Pull and cuddle together in map rooms when the room and seating allow it. Your cuddle positions follow the map zoom, and you can adjust Pull and Cuddle offsets independently under General \u2192 Map Cuddle." },
+      { title: "Map Cuddle", body: "Pull and cuddle together in map rooms when the room and seating allow it. Your cuddle positions follow the map zoom, and you can adjust Pull and Cuddle offsets independently under General \u2192 Cuddle." },
       { title: "Wiggles and wing flaps", body: "Bring your ears, tail, and wings to life! Configure wiggle sets under Animations \u2192 Wiggle, including their frames, amount, and delay. Play them together in animation clips or reactions, or use the optional Fast Wiggle button for quick access." },
       { title: "Reaction Engine", body: "Create your own reactions under the Reaction tab. Trigger them when you perform or receive an activity, say a specific phrase, or climax, then run a sequence of chat messages, animations, wiggles, or actions. For example, make your ears and tail wiggle when someone caresses your ears." },
       { title: "Advanced Cuddle", body: "Arrange the hub and each cuddle or pull position independently for screenshots and posed scenes. Enable Advanced Mode under General \u2192 Drawing, and optionally sync your layout with others in the cuddle who allow sync. This is intended for private rooms; synced layouts last only for the current cuddle." },
@@ -25787,10 +25814,6 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
     }
     try {
       seidrInstallChatFont();
-    } catch (e) {
-    }
-    try {
-      seidrInstallClearUnreadOnFocus();
     } catch (e) {
     }
     seidrRegisterPreference();
@@ -25960,12 +25983,6 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
       try {
         Seidr.poseDestroyUi();
       } catch (ePose) {
-      }
-    }
-    if (typeof Seidr.uninstallClearUnreadOnFocus === "function") {
-      try {
-        Seidr.uninstallClearUnreadOnFocus();
-      } catch (eUnread) {
       }
     }
     window.__SeidrPageLoaded = false;

@@ -6,8 +6,8 @@ import { seidrPublishActionText } from "../chat/actionText";
 import { seidrApplyClubPose, seidrCanPoseTarget } from "../poses/apply";
 import { Seidr } from "../seidr";
 import { seidrRunItemActivity } from "./activityRun";
-import { seidrCmdEnableKeyForTag, type SeidrCmdEnableKey } from "./model";
-import { seidrParseCmdLine } from "./parse";
+import { seidrCmdEnabledInBag, seidrCmdEnableKeyForTag, seidrIsActionCommandTag, type SeidrCmdEnableKey } from "./model";
+import { seidrCmdTagFromLine, seidrParseCmdLine } from "./parse";
 import { seidrPoseChatTemplate } from "./poseChat";
 import { seidrCmdResolveAction, seidrCmdResolveMember } from "./resolve";
 import { seidrGetCommandsBag } from "./store";
@@ -23,8 +23,7 @@ declare const ChatRoomAppearanceLoadCharacter: ((C: unknown) => void) | undefine
 export function seidrCmdIsEnabled(tag: string): boolean {
 	const key = seidrCmdEnableKeyForTag(tag);
 	if (!key) return false;
-	const bag = seidrGetCommandsBag();
-	return bag.enabled[key] !== false;
+	return seidrCmdEnabledInBag(seidrGetCommandsBag(), key);
 }
 
 function runItemActivity(target: any, zone: string, activityName: string): boolean {
@@ -169,6 +168,8 @@ function executeMetaCommand(tag: "seidr" | "roommanager" | "wardrobe"): boolean 
 }
 
 export function seidrCmdExecuteLine(msg: string): boolean {
+	const tag = seidrCmdTagFromLine(msg);
+	if (tag && seidrIsActionCommandTag(tag) && !seidrCmdIsEnabled(tag)) return false;
 	const parsed = seidrParseCmdLine(msg);
 	if (parsed.ok === false) {
 		if (parsed.error !== "Not a Seidr command") seidrCmdWarn(parsed.error);
@@ -177,7 +178,7 @@ export function seidrCmdExecuteLine(msg: string): boolean {
 
 	if (!seidrCmdIsEnabled(parsed.tag)) {
 		const key = seidrCmdEnableKeyForTag(parsed.tag) as SeidrCmdEnableKey;
-		seidrCmdWarn("/" + parsed.tag + " is disabled in Settings → General → Commands"
+		seidrCmdWarn("/" + parsed.tag + " is disabled in Settings → General → Chat Commands"
 			+ (key ? " (" + key + ")" : ""));
 		return true;
 	}

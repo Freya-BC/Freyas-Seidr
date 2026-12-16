@@ -60,9 +60,6 @@ Seidr.prepareReload = function () {
 	if (typeof Seidr.poseDestroyUi === "function") {
 		try { Seidr.poseDestroyUi(); } catch (ePose) { /* ignore */ }
 	}
-	if (typeof Seidr.uninstallClearUnreadOnFocus === "function") {
-		try { Seidr.uninstallClearUnreadOnFocus(); } catch (eUnread) { /* ignore */ }
-	}
 	window.__SeidrPageLoaded = false;
 };
 

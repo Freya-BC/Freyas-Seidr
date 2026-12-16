@@ -9,7 +9,7 @@ Open it with:
 
 ![Settings tabs](../assets/docs/settings-tabs.png)
 
-Tabs: **General** | **Actions** | **Commands** | **Animations** | **Reaction** | **Maps** | **About**.
+Tabs: **General** | **Actions** | **Chat Commands** | **Animations** | **Reaction** | **Maps** | **About**.
 
 ---
 
@@ -59,11 +59,9 @@ Panel overview (definition / access / backgrounds):
 
 Details: [ROOM_MANAGER.md](ROOM_MANAGER.md).
 
-### Launcher position
+#### Launcher Position
 
-![Launcher position](../assets/docs/settings-general-launcher.png)
-
-Default placement of the floating ⌂:
+Choose the default position of the floating ⌂ from the Room Manager block.
 
 - Top / Bottom / Middle × Left / Right  
 - **Chat Left**, **Chat Top**, **Chat Bottom** — sit left of the chat window edge  
@@ -81,9 +79,9 @@ Optional floating button to play configured Ear / Tail / Wing wiggles (see [ANIM
 
 Drag saves on this device only. The button is always kept clear of the Room Manager ⌂. One ready slot → click plays it; several → a small menu to the left.
 
-### Drawing
+<a id="drawing"></a>
 
-![Drawing](../assets/docs/settings-general-drawing.png)
+### Cuddle
 
 Echo-style **model** spacing for holds (hitboxes do not move):
 
@@ -127,19 +125,17 @@ Only Club **nickname** text is affected — not status icons, badges, or body ar
 
 **Names** and **Who** save immediately when you change either dropdown. Hitbox and Hover use the raised/centered placement.
 
-### Map Cuddle
-
-![Map Cuddle](../assets/docs/settings-general-map-cuddle.png)
+#### Map Cuddle
 
 Map-room hold pose only (independent of lineup **Drawing**). Pull X/Y and Cuddle X/Y (−400…400; defaults Pull **100**, Cuddle Y **−250**). Values are scaled by map zoom so walking the camera and changing perception range stay stable. The **hub never moves** on the map. No Advanced Mode and no Sync on this section. Activity and restraint menu portraits are unchanged. Preview live; click **Save Map Cuddle** to persist.
 
 Seat tiles, walk-back grace, and form/join rules: [HOLDS.md](HOLDS.md#map-rooms).
 
-### Commands (enable toggles + Fast Select)
+### Chat Commands (enable toggles + Fast Select)
 
 ![Commands (General)](../assets/docs/settings-general-commands.png)
 
-Collapsible **Commands** block on General:
+The **Chat Commands** block under General contains these options.
 
 1. **Enable toggles** — turn each slash tag on or off (`/a`, `/action`, `/strip`, `/stripe`, `/poses`, `/p`, `/animation`, `/ani`, `/seidr`, `/roommanager`, `/wardrobe`). Off = not registered / ignored. Keep `/seidr` on so you can always reopen Settings.
 2. **Fast Select** (when shown) — type a letter then **Tab** to jump into a command (`a` → `/action `, `s` → `/strip `, …). Empty Tab is configurable. Per-letter checkboxes gate individual shortcuts.
@@ -189,34 +185,6 @@ Example with a custom face applied to action lines, chat, and emotes:
 
 ![Chat font in Club chat](../assets/docs/settings-general-chat-font-result.png)
 
-### Unread badge
-
-| Option | Default | Meaning |
-|--------|---------|---------|
-| Clear unread badge when focusing chat | On | Clears Club’s **Chat Message** tab/favicon notification count when you return to this browser tab or focus the chat compose box |
-
-Vanilla Club only clears that count when the window is focused **and** the chat log is scrolled to the bottom. With this on, focusing compose (or returning to the tab) clears the badge even if you were reading history. Does not change Friend List / beep unread.
-
-### Cheats
-
-Collapsible **Cheats** block on General (self only):
-
-| Action | Meaning |
-|--------|---------|
-| **Give all Items** | Confirm, then add every missing Club inventory item (`AssetFemale3DCG` / Male catalog, `InventoryAdd` with `Push=false`), then one `ServerPlayerInventorySync`. Progress text updates while scanning. Does not wear anything. |
-
-### Storage
-
-![Storage](../assets/docs/settings-general-storage.png)
-
-Read-only usage for the synced ExtensionSettings data (all Seidr keys together):
-
-- Total stored size vs ~180 KB soft cap (+ thin progress bar)  
-- Rows: **Maps** (remote only), **Rooms**, **Access**, **Backgrounds**, **Actions**, **Commands**, **Animations**, **Reactions**, **Settings**, **UI**  
-- Maps **75%** budget line (+ local maps note when present)  
-
-Refreshes when you open / refresh Settings. Saving when full is refused until you free space.
-
 ---
 
 ## Maps tab
@@ -245,11 +213,13 @@ Details: [ROOM_MANAGER.md](ROOM_MANAGER.md).
 
 Full editor for **custom Activity Menu** entries (up to 50): identity, slots, chat, items, conditions, arousal template, sound, pose, icons, export/import.
 
-These are **not** the same as **Commands → Actions** (those are `/a` shortcuts). Per-section screenshots and walkthrough: [ACTIONS.md](ACTIONS.md).
+These are **not** the same as **Chat Commands → Actions** (those are `/a` shortcuts). Per-section screenshots and walkthrough: [ACTIONS.md](ACTIONS.md).
+
+The Action editor has four collapsible sections. **Basic** and **Text** open by default. Open **Conditions** to edit item requirements or rules, and **Effects** to edit sound, pose, animation, or arousal effects.
 
 ---
 
-## Commands tab
+## Chat Commands tab
 
 ![Commands tab](../assets/docs/settings-commands.png)
 
@@ -292,6 +262,8 @@ Two sections in one bag (up to **50** total):
 
 Full guide (steps, wings typed Spread/Folded, Fast Wiggle): [ANIMATIONS.md](ANIMATIONS.md).
 
+Use a step’s drag handle to reorder an animation. With the handle focused, use ↑ or ↓ to move the step. Select **Save** to keep the new order.
+
 ---
 
 ## Reaction tab
@@ -328,6 +300,16 @@ Plugin identity and documentation:
 - Short feature blurbs with **More** → opens the matching Pages guide in a new tab  
 
 First load in a chat room also posts a one-time sticky **Welcome** line in local chat (mentions `/seidr` and this Tutorial).
+
+### Storage
+
+Read-only usage for the synced ExtensionSettings data (all Seidr keys together):
+
+- Total stored size vs ~180 KB soft cap (+ thin progress bar)
+- Rows: **Maps** (remote only), **Rooms**, **Access**, **Backgrounds**, **Actions**, **Commands**, **Animations**, **Reactions**, **Settings**, **UI**
+- Maps **75%** budget line (+ local maps note when present)
+
+The readout refreshes when you open About. Saving when full is refused until you free space.
 
 ---
 

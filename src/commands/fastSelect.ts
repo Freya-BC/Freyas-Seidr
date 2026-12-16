@@ -1,6 +1,6 @@
 /** Letter / empty + Tab Fast Select (Dev). */
 import { Seidr } from "../seidr";
-import type { SeidrFastSelectEmpty, SeidrFastSelectKey } from "./model";
+import { seidrCmdEnabledInBag, type SeidrFastSelectEmpty, type SeidrFastSelectKey } from "./model";
 import { seidrGetCommandsBag } from "./store";
 
 export type { SeidrFastSelectEmpty };
@@ -39,12 +39,14 @@ export function seidrFastSelectReplacement(value: string): string | null {
 	const trim = String(value || "").trim();
 	if (/^[asdp]$/i.test(trim)) {
 		const key = trim.toLowerCase() as SeidrFastSelectKey;
-		if (bag.fastSelectKeys && bag.fastSelectKeys[key] === false) return null;
+		if (bag.fastSelectKeys[key] === false) return null;
+		if (key === "a" && !seidrCmdEnabledInBag(bag, "action")) return null;
 		return LETTER_MAP[key] || null;
 	}
 	if (trim === "") {
 		const empty = bag.fastSelectEmpty || "disabled";
 		if (empty === "disabled") return null;
+		if (empty === "action" && !seidrCmdEnabledInBag(bag, "action")) return null;
 		return EMPTY_MAP[empty] || null;
 	}
 	return null;

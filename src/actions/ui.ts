@@ -405,10 +405,19 @@ function renderEditor(root: HTMLElement) {
 	const wrap = root.querySelector("#seidr-act-editor") as HTMLElement | null;
 	if (!wrap) return;
 	if (!draft) {
+		delete wrap.dataset.seidrActionId;
 		wrap.innerHTML = '<p class="seidr-settings-hint">Select an action or add a new one.</p>';
 		return;
 	}
 	const a = draft;
+	const actionId = String(a.id);
+	const expanded = new Set(wrap.dataset.seidrActionId === actionId
+		? Array.from(wrap.querySelectorAll<HTMLDetailsElement>("details[data-action-section][open]"), detail => detail.dataset.actionSection)
+		: ["Basic", "Text"]);
+	wrap.dataset.seidrActionId = actionId;
+	const section = (name: string) =>
+		'<details class="seidr-settings-sec" data-action-section="' + name + '"' +
+		(expanded.has(name) ? " open" : "") + "><summary>" + name + "</summary>";
 	const arousal = a.effects.arousal || { enabled: false, activity: "Caress", reverse: false };
 	const sound = a.effects.sound || { enabled: false, sound: SEIDR_ACTION_SOUNDS[0] };
 	const pose = a.effects.pose || { enabled: false, pose: "Kneel" };
@@ -422,6 +431,7 @@ function renderEditor(root: HTMLElement) {
 	const iconUrl = seidrResolveIconRef(icon);
 	const iconLab = seidrIconLabel(icon);
 	wrap.innerHTML = [
+		section("Basic"),
 		'<div class="seidr-settings-field-row">',
 		'<span class="seidr-settings-field-label">Name</span>',
 		'<input type="text" id="seidr-act-name" maxlength="48" value="' + escapeHtml(a.name) + '" />',
@@ -440,12 +450,8 @@ function renderEditor(root: HTMLElement) {
 		"</div>",
 		'<p class="seidr-settings-hint" style="margin-top:10px;">Slots (Activity Menu zones)</p>',
 		'<div class="seidr-act-slots" id="seidr-act-slots">' + slotChips(a.slots) + "</div>",
-		itemsBlockHtml(a.items || [], a.itemsOnTarget !== false, !!a.itemsOnSource),
-		'<p class="seidr-settings-hint" style="margin-top:10px;">When visible</p>',
-		'<div id="seidr-act-conds">' + groupsHtml(a.conditions.groups) + "</div>",
-		'<div class="seidr-settings-row" style="margin-top:8px;">',
-		'<button type="button" class="seidr-act-btn" id="seidr-act-add-group">+ Or this instead</button>',
-		"</div>",
+		"</details>",
+		section("Text"),
 		'<p class="seidr-settings-hint" style="margin-top:10px;">Action text (Club tags, max ' +
 		SEIDR_ACTION_CHAT_MAX + ")</p>",
 		'<div class="seidr-act-ph-row" id="seidr-act-ph">' + chatTokenChips() + "</div>",
@@ -460,7 +466,16 @@ function renderEditor(root: HTMLElement) {
 		escapeHtml(chatSelf) + "</textarea>",
 		'<p class="seidr-settings-hint" id="seidr-act-chat-self-count">' +
 		chatSelf.length + "/" + SEIDR_ACTION_CHAT_MAX + "</p>",
-		'<p class="seidr-settings-hint" style="margin-top:10px;">Effects</p>',
+		"</details>",
+		section("Conditions"),
+		itemsBlockHtml(a.items || [], a.itemsOnTarget !== false, !!a.itemsOnSource),
+		'<p class="seidr-settings-hint" style="margin-top:10px;">When visible</p>',
+		'<div id="seidr-act-conds">' + groupsHtml(a.conditions.groups) + "</div>",
+		'<div class="seidr-settings-row" style="margin-top:8px;">',
+		'<button type="button" class="seidr-act-btn" id="seidr-act-add-group">+ Or this instead</button>',
+		"</div>",
+		"</details>",
+		section("Effects"),
 		'<div class="seidr-settings-row">',
 		'<label><input type="checkbox" id="seidr-act-arousal-on"' + (arousal.enabled ? " checked" : "") +
 		" /> Add arousal</label>",
@@ -487,6 +502,7 @@ function renderEditor(root: HTMLElement) {
 		'<select id="seidr-act-anim">' + animationEffectOpts(animFx.animationId || 0) + "</select>",
 		"</div>",
 		'<p class="seidr-settings-hint">Play a Settings → Animations clip or Wiggle on you when this action runs (self only).</p>',
+		"</details>",
 		'<div class="seidr-settings-row seidr-settings-draw-actions" style="margin-top:12px;">',
 		'<button type="button" class="seidr-act-btn" id="seidr-act-save">Save action</button>',
 		'<button type="button" class="seidr-act-btn seidr-act-btn-danger" id="seidr-act-delete">Delete</button>',

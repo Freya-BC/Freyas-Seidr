@@ -42,7 +42,6 @@ import {
 	seidrApplyMapDrawOffsets,
 } from "./drawOffsets";
 import { seidrGetSettings, seidrSaveSettings } from "./storage";
-import { seidrRunGiveAllItems } from "./cheats";
 import { SeidrState } from "../state";
 import { seidrApplyChatFont } from "./chatFont";
 import { seidrBuildActionsTab, seidrRefreshActionsTab } from "../actions/ui";
@@ -220,10 +219,8 @@ function seidrBuildGeneralHtml(): string {
 		'<button type="button" id="seidr-set-open-rm">Open Room Manager</button>',
 		"</div>",
 		'<p class="seidr-settings-hint" id="seidr-set-open-rm-msg"></p>',
-		"</details>",
-		'<details class="seidr-settings-sec">',
-		"<summary>Launcher position</summary>",
-		'<div class="seidr-settings-row">',
+		'<div class="seidr-settings-field-row">',
+		'<label class="seidr-settings-field-label" for="seidr-set-rm-pos">Launcher Position:</label>',
 		'<select id="seidr-set-rm-pos">' + opts + "</select>",
 		"</div>",
 		'<p class="seidr-settings-hint">Default placement in a room. Chat positions sit left of the chat window. Drag still overrides for this session.</p>',
@@ -243,7 +240,8 @@ function seidrBuildGeneralHtml(): string {
 		'<p class="seidr-settings-hint">Default placement (defaults to Chat Bottom). Drag saves on this device only.</p>',
 		"</details>",
 		'<details class="seidr-settings-sec">',
-		"<summary>Drawing</summary>",
+		"<summary>Cuddle</summary>",
+		"<h3>Lineup Cuddle</h3>",
 		'<p class="seidr-settings-hint">Echo pair spacing: Pull X is half-gap from center (hub shifts on one-side pull). Pull Y raises both sides. Cuddle moves the holder. Models only — hitboxes stay put. Save Drawing to keep.</p>',
 		'<div id="seidr-set-draw-normal" class="seidr-settings-draw-block">',
 		poseRow("pull", "Pull"),
@@ -279,9 +277,7 @@ function seidrBuildGeneralHtml(): string {
 		'<button type="button" id="seidr-set-draw-save">Save Drawing</button>',
 		"</div>",
 		'<p class="seidr-settings-hint" id="seidr-set-draw-msg"></p>',
-		"</details>",
-		'<details class="seidr-settings-sec">',
-		"<summary>Map Cuddle</summary>",
+		"<h3>Map Cuddle</h3>",
 		'<p class="seidr-settings-hint">Map-room only. Pull / Cuddle offsets (−400…400), scaled by map zoom. Hub stays on its tile. No Advanced Mode or Sync. Activity / restraint menus are unchanged. Save Map Cuddle to keep.</p>',
 		'<div id="seidr-set-map-draw-normal" class="seidr-settings-draw-block">',
 		mapPoseRow("pull", "Pull"),
@@ -324,16 +320,12 @@ function seidrBuildGeneralHtml(): string {
 		"</div>",
 		'<p class="seidr-settings-hint">Typeface and size for Club chat log and compose box. Empty font uses Preference → Graphics → Font (unavailable names fall back to that). Size uses Club base units — Small 28 / Medium 36 / Large 44; <code>0</code> or empty uses Preference → Chat → Font Size. Does not change canvas nicknames or menus.</p>',
 		"</details>",
-		'<details class="seidr-settings-sec">',
-		"<summary>Unread badge</summary>",
-		'<div class="seidr-settings-row">',
-		'<label><input type="checkbox" id="seidr-set-clear-unread" /> Clear unread badge when focusing chat</label>',
-		"</div>",
-		'<p class="seidr-settings-hint">Clears Club’s Chat Message tab/favicon count when you return to this tab or focus the chat compose box — even if the log is scrolled up. Does not affect Friend List / beep unread.</p>',
-		"</details>",
 		'<details class="seidr-settings-sec" data-seidr-tour="commands-enable">',
-		"<summary>Commands</summary>",
-		'<p class="seidr-settings-hint">Enable or disable Seidr chat commands. Off = not registered / ignored.</p>',
+		"<summary>Chat Commands</summary>",
+		'<div class="seidr-settings-row">',
+		'<label><input type="checkbox" id="seidr-set-cmd-module" /> Activate Chat Commands Module</label>',
+		"</div>",
+		'<p class="seidr-settings-hint">Enables the Chat Commands tab and the /a and /action shortcuts. Manage individual commands below.</p>',
 		'<div id="seidr-set-cmd-enable">' +
 		SEIDR_CMD_ENABLE_LABELS.map(function (row) {
 			return (
@@ -380,21 +372,6 @@ function seidrBuildGeneralHtml(): string {
 			].join("")
 			: "",
 		'<p class="seidr-settings-hint" id="seidr-set-cmd-en-msg"></p>',
-		"</details>",
-		'<details class="seidr-settings-sec">',
-		"<summary>Cheats</summary>",
-		'<p class="seidr-settings-hint">Self only. Adds every missing Club inventory item, then syncs once.</p>',
-		'<div class="seidr-settings-row">',
-		'<button type="button" id="seidr-set-cheat-all-items">Give all Items</button>',
-		"</div>",
-		'<p class="seidr-settings-hint" id="seidr-set-cheat-all-items-msg"></p>',
-		"</details>",
-		'<details class="seidr-settings-sec" open>',
-		"<summary>Storage</summary>",
-		'<p class="seidr-settings-hint" id="seidr-set-storage-total">—</p>',
-		'<div class="seidr-set-storage-bar" aria-hidden="true"><div class="seidr-set-storage-bar-fill" id="seidr-set-storage-bar"></div></div>',
-		'<div class="seidr-set-storage-rows" id="seidr-set-storage-rows"></div>',
-		'<p class="seidr-settings-hint" id="seidr-set-storage-maps-hint"></p>',
 		"</details>",
 	].join("");
 }
@@ -468,7 +445,7 @@ export function seidrBuildSettingsBody() {
 				? '<button type="button" class="seidr-settings-tab" data-seidr-tab="actions">Actions</button>'
 				: "",
 			showCommands
-				? '<button type="button" class="seidr-settings-tab" data-seidr-tab="commands">Commands</button>'
+				? '<button type="button" class="seidr-settings-tab" data-seidr-tab="commands">Chat Commands</button>'
 				: "",
 			showAnimations
 				? '<button type="button" class="seidr-settings-tab" data-seidr-tab="animations">Animations</button>'
@@ -503,6 +480,7 @@ export function seidrBuildSettingsBody() {
 			: "",
 		'<div class="seidr-settings-pane" id="seidr-settings-pane-about" data-seidr-pane="about"></div>',
 	].join("");
+	updateChatCommandsModuleUi(seidrGetCommandsBag().moduleEnabled);
 	if (showActions) {
 		const actPane = $("seidr-settings-pane-actions");
 		if (actPane) seidrBuildActionsTab(actPane);
@@ -534,11 +512,25 @@ export function seidrBuildSettingsBody() {
 	});
 }
 
+function updateChatCommandsModuleUi(enabled: boolean) {
+	const toggle = $("seidr-set-cmd-module") as HTMLInputElement | null;
+	if (toggle) toggle.checked = enabled;
+	document.querySelectorAll<HTMLInputElement>('[data-seidr-cmd-en="a"], [data-seidr-cmd-en="action"]')
+		.forEach(input => { input.disabled = !enabled; });
+	const tab = document.querySelector<HTMLElement>('[data-seidr-tab="commands"]');
+	if (!tab) return;
+	tab.hidden = !enabled;
+	if (!enabled && tab.classList.contains("seidr-settings-tab-on")) seidrSelectSettingsTab("general");
+}
+
 /** Switch settings pane by tab id (general / actions / commands / …). */
 export function seidrSelectSettingsTab(tab: string) {
 	const body = $("seidr-settings-body");
 	const tabs = $("seidr-settings-tabs");
 	if (!body || !tab) return;
+	if (tab === "commands" && (Seidr.SHOW_COMMANDS === false || !seidrGetCommandsBag().moduleEnabled)) {
+		tab = "general";
+	}
 	const tabRoot = tabs || body;
 	tabRoot.querySelectorAll(".seidr-settings-tab").forEach(function (t) {
 		t.classList.toggle("seidr-settings-tab-on", t.getAttribute("data-seidr-tab") === tab);
@@ -549,6 +541,7 @@ export function seidrSelectSettingsTab(tab: string) {
 	if (tab === "maps") {
 		try { seidrRefreshMapsTab(); } catch (e) { /* ignore */ }
 	}
+	if (tab === "about") seidrRefreshStorageUi();
 }
 
 function setDrawMsg(text: string) {
@@ -789,7 +782,6 @@ export function seidrRefreshSettingsUi() {
 	const fos = $("seidr-set-fast-open-slot") as HTMLSelectElement | null;
 	const cf = $("seidr-set-chat-font") as HTMLInputElement | null;
 	const cfs = $("seidr-set-chat-font-size") as HTMLInputElement | null;
-	const cu = $("seidr-set-clear-unread") as HTMLInputElement | null;
 	if (en) en.checked = !!s.roomManagerEnabled;
 	if (qm) qm.checked = s.showQuickmenuButton !== false;
 	if (pos) pos.value = s.launcherPosition;
@@ -805,12 +797,12 @@ export function seidrRefreshSettingsUi() {
 	if (fos) fos.value = s.fastOpenActionsSlot || "ItemTorso";
 	if (cf) cf.value = s.chatFont || "";
 	if (cfs) cfs.value = s.chatFontSize > 0 ? String(s.chatFontSize) : "";
-	if (cu) cu.checked = s.clearUnreadOnFocus !== false;
 	seidrBeginDrawDraft();
 	seidrBeginMapDrawDraft();
 	seidrRefreshStorageUi();
 	try {
 		const bag = seidrGetCommandsBag();
+		updateChatCommandsModuleUi(bag.moduleEnabled);
 		document.querySelectorAll("[data-seidr-cmd-en]").forEach(function (el) {
 			const key = (el as HTMLElement).getAttribute("data-seidr-cmd-en") as SeidrCmdEnableKey | null;
 			if (!key) return;
@@ -888,7 +880,6 @@ export function seidrBindSettingsUi(onChange?: () => void) {
 	const fos = $("seidr-set-fast-open-slot") as HTMLSelectElement | null;
 	const cf = $("seidr-set-chat-font") as HTMLInputElement | null;
 	const cfs = $("seidr-set-chat-font-size") as HTMLInputElement | null;
-	const cu = $("seidr-set-clear-unread") as HTMLInputElement | null;
 	const openRm = $("seidr-set-open-rm") as HTMLButtonElement | null;
 	const openMsg = $("seidr-set-open-rm-msg");
 	function persist() {
@@ -908,7 +899,6 @@ export function seidrBindSettingsUi(onChange?: () => void) {
 			fastOpenActionsSlot: fos && fos.value ? fos.value : "ItemTorso",
 			chatFont: cf ? cf.value : "",
 			chatFontSize: seidrNormalizeChatFontSize(cfs ? cfs.value : 0),
-			clearUnreadOnFocus: !!(cu && cu.checked),
 		};
 		const saved = seidrSaveSettings(patch);
 		if (saved.ok) {
@@ -932,7 +922,6 @@ export function seidrBindSettingsUi(onChange?: () => void) {
 	if (fo) fo.addEventListener("change", persist);
 	if (fos) fos.addEventListener("change", persist);
 	if (fom) fom.addEventListener("change", persist);
-	if (cu) cu.addEventListener("change", persist);
 	if (cf) {
 		cf.addEventListener("change", persist);
 		cf.addEventListener("blur", persist);
@@ -957,6 +946,24 @@ export function seidrBindSettingsUi(onChange?: () => void) {
 			cfs.value = n > 0 ? String(n) : "";
 			persist();
 		});
+	});
+
+	const moduleToggle = $("seidr-set-cmd-module") as HTMLInputElement | null;
+	moduleToggle?.addEventListener("change", () => {
+		const previous = seidrGetCommandsBag();
+		const enabled = moduleToggle.checked;
+		const saved = seidrSaveCommandsBag({ ...previous, moduleEnabled: enabled });
+		const msg = $("seidr-set-cmd-en-msg");
+		if (!saved.ok) {
+			seidrGetSettings().commands = previous;
+			moduleToggle.checked = previous.moduleEnabled;
+			if (msg) msg.textContent = saved.error || "Save failed";
+			return;
+		}
+		updateChatCommandsModuleUi(enabled);
+		Seidr.registerCommands?.();
+		if (msg) msg.textContent = "Saved";
+		onChange?.();
 	});
 
 	function persistCmdEnable() {
@@ -1026,32 +1033,6 @@ export function seidrBindSettingsUi(onChange?: () => void) {
 			if (openMsg) openMsg.textContent = "";
 			if (typeof Seidr.rmOpenPanel === "function") Seidr.rmOpenPanel();
 			else if (openMsg) openMsg.textContent = "Room Manager unavailable.";
-		});
-	}
-
-	const cheatAll = $("seidr-set-cheat-all-items") as HTMLButtonElement | null;
-	const cheatMsg = $("seidr-set-cheat-all-items-msg");
-	if (cheatAll) {
-		cheatAll.addEventListener("click", function () {
-			if (cheatAll.disabled) return;
-			if (!window.confirm("Add all Club items to your inventory?")) return;
-			cheatAll.disabled = true;
-			if (cheatMsg) cheatMsg.textContent = "Scanning inventory…";
-			seidrRunGiveAllItems(function (p) {
-				if (cheatMsg) cheatMsg.textContent = p.message;
-			}).then(function (r) {
-				cheatAll.disabled = false;
-				if (!cheatMsg) return;
-				if (r && r.ok) {
-					cheatMsg.textContent = r.added === 0
-						? "You already have all items."
-						: "Done. Added " + (r.added != null ? r.added : 0) +
-							" inventory id(s) (catalog " + (r.total != null ? r.total : "?") + ").";
-				} else {
-					cheatMsg.textContent = ((r && r.error) || "Failed.") +
-						(r && r.added != null ? " Targeted " + r.added + " id(s)." : "");
-				}
-			});
 		});
 	}
 

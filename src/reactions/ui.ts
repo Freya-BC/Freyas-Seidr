@@ -160,11 +160,24 @@ function resolveFilterSlot(t: SeidrReactionActivityTrigger): string {
 	return "";
 }
 
-function triggerRowHtml(t: SeidrReactionActivityTrigger, index: number): string {
+function triggerSummary(t: SeidrReactionActivityTrigger): string {
+	if (!t.activity) return "Choose an activity";
+	const activity = seidrCmdListAllActivities().find(option => option.id === t.activity)?.label || t.activity;
+	const direction = t.whenIPerform && t.whenOnMe ? "I perform or receive"
+		: t.whenIPerform ? "I perform"
+			: t.whenOnMe ? "On me" : "Disabled";
+	const slot = t.slot ? seidrCmdListSlots().find(option => option.id === t.slot)?.label || t.slot : "Any slot";
+	return [activity, direction, slot].join(" · ");
+}
+
+function triggerRowHtml(t: SeidrReactionActivityTrigger, index: number, open: boolean): string {
 	const filterSlot = resolveFilterSlot(t);
 	const matchSlot = t.slot || "";
+	const summary = escapeHtml(triggerSummary(t));
 	return [
-		'<div class="seidr-settings-sec" data-rxn-trig="' + index + '" style="margin-top:8px;padding:8px;">',
+		'<details class="seidr-settings-sec" data-rxn-trig="' + index + '"' +
+		(open ? " open" : "") + ' style="margin-top:8px;padding:8px;">',
+		'<summary><span class="seidr-rxn-trigger-summary" title="' + summary + '">' + summary + "</span></summary>",
 		'<div class="seidr-settings-field-row">',
 		'<span class="seidr-settings-field-label">Filter by Slot</span>',
 		'<select data-rxn-trig-filter>' + slotOptionsHtml(filterSlot, "All activities") + "</select>",
@@ -186,7 +199,7 @@ function triggerRowHtml(t: SeidrReactionActivityTrigger, index: number): string 
 		'<button type="button" class="seidr-act-btn seidr-act-btn-danger" data-rxn-trig-del="' +
 		index + '">Remove</button>',
 		"</div>",
-		"</div>",
+		"</details>",
 	].join("");
 }
 
@@ -299,6 +312,34 @@ function stepCardHtml(step: SeidrReactionStep, index: number): string {
 	].join("");
 }
 
+function readActivityTrigger(row: Element): SeidrReactionActivityTrigger {
+	const act = (row.querySelector("[data-rxn-trig-act]") as HTMLSelectElement | null)?.value || "";
+	const filter = (row.querySelector("[data-rxn-trig-filter]") as HTMLSelectElement | null)?.value || "";
+	const slot = (row.querySelector("[data-rxn-trig-slot]") as HTMLSelectElement | null)?.value || "";
+	const whenIPerform = !!(row.querySelector("[data-rxn-trig-perf]") as HTMLInputElement | null)?.checked;
+	const whenOnMe = !!(row.querySelector("[data-rxn-trig-onme]") as HTMLInputElement | null)?.checked;
+	const activity = String(act).trim();
+	let filterSlot = String(filter).trim();
+	const matchSlot = String(slot).trim();
+	// Keep a usable list filter so swap/restore shows the Activity option.
+	if (!filterSlot && activity) {
+		if (matchSlot && seidrCmdListActivitiesForSlot(matchSlot).some(function (o) {
+			return o.id === activity;
+		})) {
+			filterSlot = matchSlot;
+		} else {
+			filterSlot = seidrCmdActivityPrimarySlot(activity);
+		}
+	}
+	return {
+		activity: activity,
+		whenIPerform: whenIPerform,
+		whenOnMe: whenOnMe,
+		slot: matchSlot,
+		filterSlot: filterSlot,
+	};
+}
+
 function readDraftFromDom(root: HTMLElement): SeidrReaction | null {
 	if (!draft) return null;
 	const nameEl = root.querySelector("#seidr-rxn-name") as HTMLInputElement | null;
@@ -312,34 +353,7 @@ function readDraftFromDom(root: HTMLElement): SeidrReaction | null {
 	const onDeny = !!(root.querySelector("#seidr-rxn-deny") as HTMLInputElement | null)?.checked;
 	const onResist = !!(root.querySelector("#seidr-rxn-resist") as HTMLInputElement | null)?.checked;
 
-	const activities: SeidrReactionActivityTrigger[] = [];
-	root.querySelectorAll("[data-rxn-trig]").forEach(function (row) {
-		const act = (row.querySelector("[data-rxn-trig-act]") as HTMLSelectElement | null)?.value || "";
-		const filter = (row.querySelector("[data-rxn-trig-filter]") as HTMLSelectElement | null)?.value || "";
-		const slot = (row.querySelector("[data-rxn-trig-slot]") as HTMLSelectElement | null)?.value || "";
-		const whenIPerform = !!(row.querySelector("[data-rxn-trig-perf]") as HTMLInputElement | null)?.checked;
-		const whenOnMe = !!(row.querySelector("[data-rxn-trig-onme]") as HTMLInputElement | null)?.checked;
-		const activity = String(act).trim();
-		let filterSlot = String(filter).trim();
-		const matchSlot = String(slot).trim();
-		// Keep a usable list filter so swap/restore shows the Activity option.
-		if (!filterSlot && activity) {
-			if (matchSlot && seidrCmdListActivitiesForSlot(matchSlot).some(function (o) {
-				return o.id === activity;
-			})) {
-				filterSlot = matchSlot;
-			} else {
-				filterSlot = seidrCmdActivityPrimarySlot(activity);
-			}
-		}
-		activities.push({
-			activity: activity,
-			whenIPerform: whenIPerform,
-			whenOnMe: whenOnMe,
-			slot: matchSlot,
-			filterSlot: filterSlot,
-		});
-	});
+	const activities = Array.from(root.querySelectorAll("[data-rxn-trig]"), readActivityTrigger);
 
 	const steps: SeidrReactionStep[] = [];
 	root.querySelectorAll("[data-rxn-step]").forEach(function (card) {
@@ -391,11 +405,17 @@ function renderEditor(root: HTMLElement) {
 	if (!host) return;
 	if (!draft) {
 		host.innerHTML = "";
+		delete host.dataset.reactionId;
 		return;
 	}
+	const reactionId = String(draft.id);
+	const expanded = host.dataset.reactionId === reactionId
+		? Array.from(host.querySelectorAll<HTMLDetailsElement>("[data-rxn-trig]"), row => row.open)
+		: [];
+	host.dataset.reactionId = reactionId;
 	const firstAnim = seidrListAnimations()[0];
 	const triggersHtml = draft.activities.length
-		? draft.activities.map(triggerRowHtml).join("")
+		? draft.activities.map((trigger, index) => triggerRowHtml(trigger, index, expanded[index] === true)).join("")
 		: '<p class="seidr-settings-hint">No activity triggers. Add one, a Phrase, or an orgasm trigger.</p>';
 	const stepsHtml = draft.steps.map(stepCardHtml).join("");
 	host.innerHTML = [
@@ -476,6 +496,7 @@ function wireEditor(root: HTMLElement) {
 		next.activities.push(seidrDefaultReactionActivityTrigger());
 		draft = next;
 		renderEditor(root);
+		root.querySelector<HTMLElement>('[data-rxn-trig="' + (next.activities.length - 1) + '"] summary')?.focus();
 	});
 
 	root.querySelectorAll("[data-rxn-trig-del]").forEach(function (btn) {
@@ -484,6 +505,7 @@ function wireEditor(root: HTMLElement) {
 			const next = readDraftFromDom(root);
 			if (!next || idx < 0) return;
 			next.activities.splice(idx, 1);
+			btn.closest("[data-rxn-trig]")?.remove();
 			draft = next;
 			renderEditor(root);
 		});
@@ -494,7 +516,9 @@ function wireEditor(root: HTMLElement) {
 			const next = readDraftFromDom(root);
 			if (!next) return;
 			draft = next;
+			const index = sel.closest<HTMLElement>("[data-rxn-trig]")?.dataset.rxnTrig;
 			renderEditor(root);
+			root.querySelector<HTMLElement>('[data-rxn-trig="' + index + '"] [data-rxn-trig-filter]')?.focus();
 		});
 	});
 
@@ -519,7 +543,18 @@ function wireEditor(root: HTMLElement) {
 				}
 			}
 			draft = next;
+			const index = sel.closest<HTMLElement>("[data-rxn-trig]")?.dataset.rxnTrig;
 			renderEditor(root);
+			root.querySelector<HTMLElement>('[data-rxn-trig="' + index + '"] [data-rxn-trig-act]')?.focus();
+		});
+	});
+
+	root.querySelectorAll("[data-rxn-trig-slot], [data-rxn-trig-perf], [data-rxn-trig-onme]").forEach(input => {
+		input.addEventListener("change", () => {
+			const row = input.closest("[data-rxn-trig]");
+			const summary = row?.querySelector<HTMLElement>(".seidr-rxn-trigger-summary");
+			if (!row || !summary) return;
+			summary.textContent = summary.title = triggerSummary(readActivityTrigger(row));
 		});
 	});
 

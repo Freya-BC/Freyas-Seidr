@@ -80,7 +80,6 @@ The in-app Tutorial is the fastest way to learn People, `/a` Actions, and Tab co
 | **Maps (Settings)** | Library of map versions; Default can sync; other versions stay local |
 | **Drawing / Names / Map Cuddle** | Lineup pull/cuddle spacing (+ Advanced / Sync); nickname modes + Who; map-room Map Cuddle offsets (zoom-scaled) |
 | **Chat font** | Optional system font + size for Club chat log / compose only |
-| **Unread badge** | Clear Club Chat Message tab count on tab/compose focus |
 | **Arousal bars** | Hide / relocate Club (and BCTweaks) arousal meters |
 | **Storage** | Compressed synced data with usage breakdown |
 
@@ -198,7 +197,7 @@ More detail: [`docs/REACTIONS.md`](docs/REACTIONS.md).
 |-------|-------------|
 | **People** | Alias → Member ID so you can type a short name instead of a number |
 | **Commands → Actions** | Call name → slot + Club/Seidr/mod activity for `/a` |
-| **Enable toggles** | Settings → General → Commands — turn each slash tag on/off |
+| **Enable toggles** | Settings → General → Chat Commands — turn each slash tag on/off |
 | **Fast Select** | Letter + Tab (e.g. `a` then Tab → `/action `) when enabled |
 | **Club assists** | Tab AC for `/beep` (online friends) and `/whisper` (room); hover **Reply** on beep rows |
 
@@ -270,7 +269,7 @@ More detail: [`docs/ROOM_MANAGER.md`](docs/ROOM_MANAGER.md).
 
 **`/seidr`** or **Preference → Extensions → Seidr**
 
-Tabs: **General** | **Actions** | **Commands** | **Animations** | **Reaction** | **Maps** | **About**
+Tabs: **General** | **Actions** | **Chat Commands** | **Animations** | **Reaction** | **Maps** | **About**
 
 ### General
 
@@ -280,21 +279,17 @@ Tabs: **General** | **Actions** | **Commands** | **Animations** | **Reaction** |
 |---------|---------|
 | **Fast Open Actions** | Enable, modifier, default Item\* slot |
 | **Action Wheel** | Enable, opening gesture, session wheel memory, transparency, and Wheel Designer |
-| **Room Manager** | Activate master switch, show quickmenu ⌂, open panel |
-| **Launcher position** | Top/Bottom/Middle × Left/Right, Chat Left / Top / Bottom |
-| **Drawing** | Pull X/Y and Cuddle X/Y (−400…400). Optional **Advanced Mode** + **Allow Sync** (private rooms). **Names** / **Who**. Save Drawing to keep offsets |
-| **Map Cuddle** | Pull/Cuddle offsets for map rooms (zoom-scaled; hub fixed; no Advanced / Sync). Save Map Cuddle to keep |
-| **Commands** | Per-slash enable toggles; Fast Select; last-target; `/beep` / `/whisper` AC; Reply to Beep |
+| **Room Manager** | Activate master switch, show quickmenu ⌂, set Launcher Position, open panel |
+| **Cuddle** | Lineup and Map Cuddle offsets with separate save buttons. Lineup also includes Advanced Mode, Allow Sync, Names, and Who |
+| **Chat Commands** | Per-slash enable toggles, Fast Select, last target, autocomplete, and Reply to Beep |
 | **Arousal bars** | Mode: Club default / Always hide / Show on change (1s) / Bottom bar. Scope: Self / Seidr holds / Everyone |
 | **Chat font** | Optional system font name + Club-base size for chat log / compose only |
-| **Unread badge** | Clear Chat Message tab/favicon count on window or compose focus (default on) |
-| **Storage** | Live KB usage vs ~180 KB cap; per-slice breakdown |
 
 ### About
 
 ![About tab](assets/docs/settings-about.png)
 
-Version, docs links, feature blurbs with **More**, and **Tutorial** (repeatable guided tour).
+Version, docs links, feature blurbs with **More**, the repeatable **Tutorial**, and **Storage** usage.
 
 Per-section screenshots and full option tables: [`docs/SETTINGS.md`](docs/SETTINGS.md).
 
@@ -326,7 +321,7 @@ Seidr data is synced to your account in a few compressed keys (only the part you
 
 Background **preview thumbnails**, **local-only map versions** and the Room Manager **panel position/size** use browser localStorage (not synced).
 
-Room Manager footer and **Settings → Storage** show usage. Saving when full is refused with an error; delete or shrink data, then try again.
+Room Manager footer and **Settings → About → Storage** show usage. Saving when full is refused with an error; delete or shrink data, then try again.
 
 ---
 

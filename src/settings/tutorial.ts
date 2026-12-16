@@ -1,4 +1,6 @@
 /** Repeatable spotlight tour through Settings + chat autocomplete. */
+import { seidrCmdIsEnabled } from "../commands/run";
+import { seidrGetCommandsBag } from "../commands/store";
 import { Seidr } from "../seidr";
 import { rmIsShown } from "../roomManager/model";
 import { seidrCloseSettings, seidrOpenSettings } from "./shell";
@@ -123,7 +125,7 @@ function ensureTourDom() {
 
 function buildSteps(): TourStep[] {
 	const showActions = Seidr.SHOW_ACTIONS !== false;
-	const showCommands = Seidr.SHOW_COMMANDS !== false;
+	const showCommands = () => Seidr.SHOW_COMMANDS !== false && seidrGetCommandsBag().moduleEnabled;
 	const showAnimations = Seidr.SHOW_COMMANDS !== false;
 	const showMaps = rmIsShown();
 
@@ -180,7 +182,7 @@ function buildSteps(): TourStep[] {
 		{
 			title: "Command toggles",
 			blocks: [
-				"This General → Commands section turns each slash command on or off. Off means it is not registered and chat ignores it.",
+				"Use Activate Chat Commands Module to show the Chat Commands tab and enable /a and /action. The switches below control individual shortcuts and Club chat assists.",
 				"Keep /seidr on so you can always reopen settings. /a, /strip, /poses, /animation, and /roommanager can be toggled to taste.",
 				"Fast Select (when shown): type a letter then Tab to jump into a command. Empty Tab picks what bare Tab does. Last successful /a /strip /poses target is preferred in member autocomplete.",
 			],
@@ -196,13 +198,13 @@ function buildSteps(): TourStep[] {
 			},
 		},
 		{
-			title: "Commands — People",
+			title: "Chat Commands — People",
 			blocks: [
 				"People are short aliases for Member Numbers. Add someone once, then type their alias in /a instead of the full number.",
 				"Click Add person, set Alias (the name you type) and Member number, then Save person. Pick existing entries from the Person dropdown to edit or delete.",
 				"Aliases also help when several people share a display name — Seidr resolves the Member ID you saved.",
 			],
-			when: function () { return showCommands; },
+			when: showCommands,
 			prepare: function () {
 				seidrOpenSettings();
 				seidrSelectSettingsTab("commands");
@@ -218,13 +220,13 @@ function buildSteps(): TourStep[] {
 			},
 		},
 		{
-			title: "Commands — Actions",
+			title: "Chat Commands — Actions",
 			blocks: [
 				"Actions are named shortcuts to a Club / Seidr / mod activity on a body slot. You call them with /a <person> <action-name>.",
 				"Click Add action, then set: Name (what you type after the person), Slot (e.g. ItemTorso), and Activity (the menu entry on that slot). Save action when done.",
 				"Pick Slot first — the Activity list only shows what that zone can run. Edit or delete via the Action dropdown. /strip and /poses do not need these bindings.",
 			],
-			when: function () { return showCommands; },
+			when: showCommands,
 			prepare: function () {
 				seidrOpenSettings();
 				seidrSelectSettingsTab("commands");
@@ -241,6 +243,7 @@ function buildSteps(): TourStep[] {
 		},
 		{
 			title: "Autocomplete",
+			when: () => showCommands() && seidrCmdIsEnabled("a"),
 			blocks: [
 				"In chat, type /a then space and press Tab. A list of people (aliases + room) appears; arrows or W/S move, Enter or E accepts, Esc closes.",
 				"After a person, Tab again for your saved Actions. The same Tab flow works for /strip, /poses (/p), and /animation (/ani).",
@@ -267,7 +270,7 @@ function buildSteps(): TourStep[] {
 		{
 			title: "Actions tab",
 			blocks: [
-				"Custom Actions appear in the Club Activity Menu (up to 50). They are separate from Commands → Actions (those are /a shortcuts).",
+				"Custom Actions appear in the Club Activity Menu (up to 50). They are separate from Chat Commands → Actions (those are /a shortcuts).",
 				"Each entry can have chat lines, audience conditions, icons, sound, pose, and arousal effects. Use the dropdown to pick an entry; Save when you edit.",
 				"Export / import shares your bag with another character or friend. See About → Custom Actions docs for the full condition list.",
 			],

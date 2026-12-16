@@ -48,6 +48,37 @@ import { rmConfirm, rmPrompt } from "./dialogs";
 
 let msgTimer: ReturnType<typeof setTimeout> | null = null;
 
+/** Last successfully Loaded room/access/map picks — localStorage only. */
+type RmLastLoad = {
+	room?: string;
+	access?: string;
+	mapId?: string;
+	verId?: string;
+};
+
+function lastLoadKey(): string {
+	const id = typeof Player !== "undefined" && Player && Player.MemberNumber != null ? Player.MemberNumber : "0";
+	return "SeidrRmLastLoad_" + id;
+}
+
+function readLastLoad(): RmLastLoad {
+	try {
+		const raw = localStorage.getItem(lastLoadKey());
+		if (!raw) return {};
+		const d = JSON.parse(raw) as RmLastLoad;
+		return d && typeof d === "object" ? d : {};
+	} catch (e) {
+		return {};
+	}
+}
+
+function writeLastLoad(partial: RmLastLoad) {
+	try {
+		const next = Object.assign({}, readLastLoad(), partial);
+		localStorage.setItem(lastLoadKey(), JSON.stringify(next));
+	} catch (e) { /* ignore */ }
+}
+
 function $(id: string): HTMLElement | null {
 	return document.getElementById(id);
 }
@@ -367,7 +398,8 @@ function renderMaps() {
 	wrap.classList.toggle("seidr-rm-hidden", !show);
 	if (!show || !sel) return;
 	const maps = rmListAllMaps();
-	const prevId = sel.value;
+	const last = readLastLoad();
+	const prevId = sel.value || last.mapId || "";
 	sel.innerHTML = "";
 	maps.forEach(function (m) {
 		const opt = document.createElement("option");
@@ -380,7 +412,11 @@ function renderMaps() {
 	} else if (maps.length) {
 		sel.value = maps[0].id;
 	}
-	fillVersionSelect(sel.value || null);
+	const verSel = $("seidr-rm-ver-sel") as HTMLSelectElement | null;
+	const curVer = verSel && verSel.value ? verSel.value : "";
+	const preferVer = curVer
+		|| ((sel.value && sel.value === last.mapId) ? (last.verId || null) : null);
+	fillVersionSelect(sel.value || null, preferVer);
 }
 
 export function rmBuildPanelBody() {
@@ -475,6 +511,7 @@ export function rmBuildPanelBody() {
 				const preset = store.room[sel.value];
 				if (!preset) { setMsg("Not found"); return; }
 				rmApplyRoomToEditor(preset);
+				writeLastLoad({ room: sel.value });
 				if (rmInLiveRoom()) {
 					const u = rmUpdateLiveRoom();
 					setMsg(u.ok ? "Room config loaded + updated" : (u.error || "Applied to editor"));
@@ -529,6 +566,7 @@ export function rmBuildPanelBody() {
 				const preset = store.access[sel.value];
 				if (!preset) { setMsg("Not found"); return; }
 				rmApplyAccessToEditor(preset);
+				writeLastLoad({ access: sel.value });
 				if (rmInLiveRoom()) {
 					const u = rmUpdateLiveRoom();
 					setMsg(u.ok ? "Access loaded + room updated" : (u.error || "Applied"));
@@ -621,6 +659,7 @@ export function rmBuildPanelBody() {
 					{ title: "Load map", confirmLabel: "Load" },
 				))) return;
 				const r = rmLoadMapVersion(mapId, verId);
+				if (r.ok) writeLastLoad({ mapId: mapId, verId: verId });
 				setMsg(r.ok ? "Map version loaded" : (r.error || "Failed"));
 			} else if (act === "map-delete-ver") {
 				const mapId = selectedRmMapId();
@@ -683,10 +722,13 @@ export function rmBuildPanelBody() {
 
 export function rmRefreshUi() {
 	const store = rmGetStore();
+	const last = readLastLoad();
 	const roomSel = $("seidr-rm-room-sel") as HTMLSelectElement | null;
-	const prevRoom = roomSel ? roomSel.value : "";
+	const accessSel = $("seidr-rm-access-sel") as HTMLSelectElement | null;
+	const prevRoom = (roomSel && roomSel.value) || last.room || "";
+	const prevAccess = (accessSel && accessSel.value) || last.access || "";
 	fillSelect(roomSel, Object.keys(store.room).sort(), prevRoom);
-	fillSelect($("seidr-rm-access-sel") as HTMLSelectElement, Object.keys(store.access).sort());
+	fillSelect(accessSel, Object.keys(store.access).sort(), prevAccess);
 	const preset = selectedRoomPreset();
 	if (preset) rmSetLastRoomPreset(preset);
 	renderBgGrid();

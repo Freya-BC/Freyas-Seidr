@@ -1,4 +1,5 @@
 /** Settings → Animations tab (clip animations + Wiggle) */
+import { seidrBindAnimationStepOrder } from "./stepOrder";
 import {
 	SEIDR_ACTION_CHAT_MAX,
 	SEIDR_ACTION_CHAT_TOKENS,
@@ -472,7 +473,7 @@ function readDraftFromDom(root: HTMLElement): SeidrAnimation | null {
 	return { id: draft.id, name: name, kind: "clip", steps: steps, chatText: chatText };
 }
 
-function renderEditor(root: HTMLElement) {
+function renderEditor(root: HTMLElement, openSteps?: boolean[]) {
 	const wrap = root.querySelector("#seidr-anim-editor") as HTMLElement | null;
 	if (!wrap) return;
 	if (!draft || seidrAnimIsWiggle(draft)) {
@@ -488,7 +489,14 @@ function renderEditor(root: HTMLElement) {
 		"</div>",
 		'<p class="seidr-settings-hint" style="margin-top:8px;">Steps ' + draft.steps.length + "/" +
 		SEIDR_ANIM_STEPS_MAX + " · Wait total " + total.toFixed(2) + "s / " + SEIDR_ANIM_WAIT_TOTAL_MAX + "s</p>",
-		'<div id="seidr-anim-steps">' + draft.steps.map(stepCardHtml).join("") + "</div>",
+		'<div id="seidr-anim-steps">' + draft.steps.map((step, index) =>
+			`<div class="seidr-animation-step">
+				<button type="button" class="seidr-act-btn seidr-animation-grip" data-anim-grip="${index}"
+					aria-label="Reorder step ${index + 1}" title="Drag or use ↑ and ↓ to reorder"${draft!.steps.length < 2 ? " disabled" : ""}>⠿</button>
+				${stepCardHtml(step, index)}
+			</div>`
+		).join("") + "</div>",
+		draft.steps.length > 1 ? '<p class="seidr-settings-hint">Drag the handle or use ↑ and ↓ on it.</p>' : "",
 		'<div class="seidr-settings-row" style="margin-top:10px;gap:8px;display:flex;flex-wrap:wrap;">',
 		'<button type="button" class="seidr-act-btn" id="seidr-anim-add-pose">+ Pose</button>',
 		'<button type="button" class="seidr-act-btn" id="seidr-anim-add-face">+ Face</button>',
@@ -508,6 +516,25 @@ function renderEditor(root: HTMLElement) {
 		"</div>",
 		'<p class="seidr-cmd-msg" id="seidr-anim-msg"></p>',
 	].join("");
+	const steps = wrap.querySelector<HTMLElement>("#seidr-anim-steps")!;
+	if (openSteps) {
+		steps.querySelectorAll<HTMLDetailsElement>("[data-anim-step]").forEach((detail, index) => {
+			detail.open = openSteps[index] ?? true;
+		});
+	}
+	seidrBindAnimationStepOrder(steps, (from, to) => {
+		const cur = readDraftFromDom(root);
+		if (!cur || from === to || to < 0 || to >= cur.steps.length) return;
+		const expanded = Array.from(steps.querySelectorAll<HTMLDetailsElement>("[data-anim-step]"), detail => detail.open);
+		const [step] = cur.steps.splice(from, 1);
+		const [wasOpen] = expanded.splice(from, 1);
+		cur.steps.splice(to, 0, step);
+		expanded.splice(to, 0, wasOpen);
+		draft = cur;
+		renderEditor(root, expanded);
+		root.querySelector<HTMLElement>(`[data-anim-grip="${to}"]`)?.focus();
+		setMsg(root, "Step moved to position " + (to + 1));
+	});
 	wireEditor(root);
 }
 

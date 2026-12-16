@@ -3,7 +3,6 @@ import { seidrApplyColorScheme } from "./theme";
 import { seidrGetSettings } from "./storage";
 import { Seidr } from "../seidr";
 import { seidrInstallChatFont } from "./chatFont";
-import { seidrInstallClearUnreadOnFocus } from "./clearUnreadOnFocus";
 import { seidrLoadCommittedDrawOffsets, seidrLoadCommittedMapDrawOffsets } from "./drawOffsets";
 import { seidrRegisterPreference } from "./shell";
 import "./tutorial";
@@ -15,7 +14,6 @@ export function installSeidrSettings() {
 	try { seidrLoadCommittedDrawOffsets(); } catch (e) { /* ignore */ }
 	try { seidrLoadCommittedMapDrawOffsets(); } catch (e) { /* ignore */ }
 	try { seidrInstallChatFont(); } catch (e) { /* ignore */ }
-	try { seidrInstallClearUnreadOnFocus(); } catch (e) { /* ignore */ }
 	seidrRegisterPreference();
 	try { seidrInstallChangelog(); } catch (e) { console.warn("[Seidr] update notice", e); }
 	try { seidrInstallWelcome(); } catch (e) { /* ignore */ }

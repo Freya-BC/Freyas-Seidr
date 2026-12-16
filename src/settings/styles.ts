@@ -83,6 +83,9 @@ export function seidrSettingsCss(): string {
 		"}",
 		".seidr-settings-sec[open] > summary::before { transform: rotate(90deg); }",
 		".seidr-settings-sec[open] > summary { margin-bottom: 8px; }",
+		".seidr-rxn-trigger-summary {",
+		"  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;",
+		"}",
 		".seidr-settings-sec h3 {",
 		"  margin: 0 0 8px; font-size: 11px; letter-spacing: 0.05em;",
 		"  text-transform: uppercase; color: var(--seidr-color-d4a017, #d4a017);",
@@ -578,6 +581,16 @@ export function seidrSettingsCss(): string {
 		".seidr-tour-primary {",
 		"  border-color: rgb(var(--seidr-rgb-d4a017, 212 160 23) / 0.55) !important; color: var(--seidr-color-d4a017, #d4a017) !important;",
 		"}",
+		"#seidr-act-editor > [data-action-section] + [data-action-section] { margin-top: 8px; }",
+		"#seidr-anim-steps { display: grid; gap: 5px; }",
+		".seidr-animation-step { display: grid; grid-template-columns: 31px minmax(0, 1fr); align-items: start; gap: 4px; position: relative; }",
+		".seidr-animation-step > details { margin: 0; min-width: 0; }",
+		".seidr-animation-grip { touch-action: none; cursor: grab; min-width: 30px; min-height: 34px; padding-inline: 5px; }",
+		".seidr-animation-step[data-dragging] { opacity: .55; }",
+		".seidr-animation-step[data-dragging] .seidr-animation-grip { cursor: grabbing; }",
+		".seidr-animation-step[data-drop]::after { content: ''; inset-inline: 0; height: 2px; position: absolute; background: var(--seidr-color-d4a017, #d4a017); pointer-events: none; }",
+		".seidr-animation-step[data-drop='before']::after { top: -3px; }",
+		".seidr-animation-step[data-drop='after']::after { bottom: -3px; }",
 	].join("\n");
 }
 

@@ -101,7 +101,7 @@ export function seidrOpenSettings() {
 	seidrEnsureSettingsShell();
 	if (!panel) return;
 	seidrRefreshSettingsUi();
-	panel.querySelectorAll("details").forEach(function (d) {
+	panel.querySelectorAll("details:not([data-action-section])").forEach(function (d) {
 		d.removeAttribute("open");
 	});
 	panel.classList.add("seidr-settings-open");

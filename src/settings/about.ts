@@ -66,7 +66,7 @@ const ABOUT_FEATURES: AboutFeature[] = [
 	{
 		title: "Drawing, Arousal & Storage",
 		blurb:
-			"Pull/cuddle Drawing (+ Advanced/Sync), Map Cuddle for map rooms, Names/Who, optional chat font, arousal bar modes, and ExtensionSettings usage vs the soft cap.",
+			"Cuddle offsets for the lineup and map, Advanced Drawing and Sync, Names/Who, chat font, arousal bars, and Storage under About.",
 		docPath: "/docs/view.html#SETTINGS",
 	},
 ];
@@ -135,6 +135,13 @@ export function seidrBuildAboutTab(container: HTMLElement) {
 		"</div>",
 		"</div>",
 		"</div>",
+		'<details class="seidr-settings-sec">',
+		"<summary>Storage</summary>",
+		'<p class="seidr-settings-hint" id="seidr-set-storage-total">—</p>',
+		'<div class="seidr-set-storage-bar" aria-hidden="true"><div class="seidr-set-storage-bar-fill" id="seidr-set-storage-bar"></div></div>',
+		'<div class="seidr-set-storage-rows" id="seidr-set-storage-rows"></div>',
+		'<p class="seidr-settings-hint" id="seidr-set-storage-maps-hint"></p>',
+		"</details>",
 		'<details class="seidr-settings-sec" open>',
 		"<summary>Documentation</summary>",
 		'<p class="seidr-settings-hint">Short summaries below. More opens the full player guide on GitHub Pages. Use Tutorial (above) anytime for a guided walkthrough of Settings and chat autocomplete.</p>',

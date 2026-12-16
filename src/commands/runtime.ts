@@ -9,11 +9,28 @@ import {
 } from "./autocomplete";
 import { seidrInstallBeepReply } from "./beepReply";
 import { seidrInstallOnlineFriends } from "./onlineFriends";
-import { seidrCmdIsCommandLine } from "./parse";
+import { seidrCmdEnabledInBag, seidrIsActionCommandTag } from "./model";
+import { seidrCmdIsCommandLine, seidrCmdTagFromLine } from "./parse";
 import { seidrCmdExecuteLine, seidrCmdIsEnabled } from "./run";
 import { seidrGetCommandsBag } from "./store";
 
 declare const CommandCombine: any;
+declare const Commands: Array<{ Tag: string }>;
+
+const actionCommands = [
+	{
+		Tag: "a" as const,
+		Description: "Seidr: /a <member> <action> — run a bound activity",
+		Clear: false,
+		Action: function (args: string) { onCommand("a", args); },
+	},
+	{
+		Tag: "action" as const,
+		Description: "Seidr: /action <member> <action> (Fast Select: a+Tab)",
+		Clear: false,
+		Action: function (args: string) { onCommand("action", args); },
+	},
+];
 declare const ElementValue: any;
 
 function clearInput() {
@@ -32,6 +49,7 @@ function clearInput() {
 
 function onCommand(fallbackTag: string, _args: string) {
 	if (!seidrCmdIsEnabled(fallbackTag)) {
+		if (seidrIsActionCommandTag(fallbackTag)) return;
 		seidrCmdExecuteLine("/" + fallbackTag);
 		clearInput();
 		return;
@@ -55,23 +73,18 @@ function onMetaCommand(tag: string) {
 
 export function seidrRegisterCommands(): void {
 	if (typeof CommandCombine !== "function") return;
-	const en = seidrGetCommandsBag().enabled;
+	seidrCmdAcClose();
+	const bag = seidrGetCommandsBag();
+	const en = bag.enabled;
 	const defs: any[] = [];
-	if (en.a !== false) {
-		defs.push({
-			Tag: "a",
-			Description: "Seidr: /a <member> <action> — run a bound activity",
-			Clear: false,
-			Action: function (args: string) { onCommand("a", args); },
-		});
-	}
-	if (en.action !== false) {
-		defs.push({
-			Tag: "action",
-			Description: "Seidr: /action <member> <action> (Fast Select: a+Tab)",
-			Clear: false,
-			Action: function (args: string) { onCommand("action", args); },
-		});
+	for (const command of actionCommands) {
+		if (seidrCmdEnabledInBag(bag, command.Tag)) {
+			defs.push(command);
+		} else if (typeof Commands !== "undefined" && Array.isArray(Commands)) {
+			// CommandCombine replaces matching tags but cannot remove a definition.
+			const index = Commands.indexOf(command);
+			if (index !== -1) Commands.splice(index, 1);
+		}
 	}
 	if (en.strip !== false) {
 		defs.push({
@@ -213,7 +226,8 @@ function hookSendChat() {
 					? String(override.value || "").trim()
 					: "";
 			const msg = fromClub || fromOverride;
-			if (seidrCmdIsCommandLine(msg)) {
+			const tag = seidrCmdTagFromLine(msg);
+			if (tag && (!seidrIsActionCommandTag(tag) || seidrCmdIsEnabled(tag))) {
 				seidrCmdAcClose();
 				seidrCmdExecuteLine(msg);
 				clearInput();
