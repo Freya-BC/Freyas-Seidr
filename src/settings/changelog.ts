@@ -7,7 +7,7 @@ const NOTICE = {
 	id: "seidr-action-wheel-map-cuddle-reactions",
 	title: "A big Seidr update!",
 	items: [
-		{ title: "Action Wheel", body: "Right-click a character in a room or on a map for quick access to activities. Arrange your favorite actions and icons in the Wheel Designer, and switch between wheels using the arrows. You can also change the opening gesture under General → Action Wheel." },
+		{ title: "Action Wheel", body: "Right-click a character in a room or on a map for quick access to activities. Arrange your favorite actions and icons in the Wheel Designer, and switch between wheels using the arrows. You can also change the opening gesture under General → Action Wheel, or enable Replace Club character menu to skip Club’s right-click menu (Alt + right-click keeps it)." },
 		{ title: "Map Cuddle", body: "Pull and cuddle together in map rooms when the room and seating allow it. Your cuddle positions follow the map zoom, and you can adjust Pull and Cuddle offsets independently under General → Cuddle." },
 		{ title: "Wiggles and wing flaps", body: "Bring your ears, tail, and wings to life! Configure wiggle sets under Animations → Wiggle, including their frames, amount, and delay. Play them together in animation clips or reactions, or use the optional Fast Wiggle button for quick access." },
 		{ title: "Reaction Engine", body: "Create your own reactions under the Reaction tab. Trigger them when you perform or receive an activity, say a specific phrase, or climax, then run a sequence of chat messages, animations, wiggles, or actions. For example, make your ears and tail wiggle when someone caresses your ears." },

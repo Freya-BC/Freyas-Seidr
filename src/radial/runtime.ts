@@ -17,6 +17,7 @@ declare const AssetGroupGet: (family: any, group: any) => any;
 declare const ActivityDictionaryText: (key: string) => string;
 declare const ChatRoomCharacterViewLoopCharacters: (cb: (...args: any[]) => any) => void;
 declare const ChatRoomCharacterDrawlist: any[];
+declare const ChatRoomCharacterViewWidth: number;
 declare const ChatRoomIsViewActive: (name: any) => boolean;
 declare const ChatRoomMenuType: string;
 declare const ChatRoomMapViewFocusedCharacter: any;
@@ -28,6 +29,10 @@ declare const ChatRoomMapViewNameTags: { C: any; rect: [number, number, number, 
 declare const CurrentScreen: string;
 declare const CurrentCharacter: any;
 declare const ChatRoomCharacter: any[];
+declare const MouseX: number;
+declare const MouseY: number;
+declare const MouseIn: (x: number, y: number, w: number, h: number) => boolean;
+declare const OnlineGameClick: () => boolean;
 
 const holds = ["Seidr_PullLeft", "Seidr_PullRight", "Seidr_Cuddle", "Seidr_JoinLeft", "Seidr_JoinRight", "Seidr_JoinCuddle", "Seidr_RemoveLeft", "Seidr_RemoveRight", "Seidr_RemoveCuddle", "Seidr_Remove"];
 let target: any = null, wheel = 0, submenu = false, map = false;
@@ -201,6 +206,19 @@ function openWheel(character: any, clientX: number, clientY: number, inMap: bool
  root.style.top = geometry.top + "px";
  render();
 }
+/** True when right-click should open the wheel instead of Club's character menu. Alt keeps the Club menu. */
+export function radialShouldReplaceClubMenu(event?: { altKey?: boolean } | null): boolean {
+ const cfg = seidrGetSettings().radial;
+ if (!cfg.enabled || !cfg.replaceClubMenu || cfg.trigger !== "right") return false;
+ if (event?.altKey) return false;
+ return true;
+}
+function eventAnchor(event?: { clientX?: number; clientY?: number } | null): { x: number; y: number } {
+ return {
+  x: typeof event?.clientX === "number" ? event.clientX : window.innerWidth / 2,
+  y: typeof event?.clientY === "number" ? event.clientY : window.innerHeight / 2,
+ };
+}
 // Wrap the map-hold grid hook to track the original Club draw pass.
 // Install this after map holds so fallback hooks nest in the same order as ModSDK.
 export function installRadialMapGrid() {
@@ -241,6 +259,37 @@ export function installRadial() {
   }
   return next(args);
  });
+ // Touch long-press and any path that reaches Club RightClick without a document contextmenu.
+ Seidr.tryHook("radialReplaceChar", "ChatRoomCharacterViewRightClick", 5, (args, next) => {
+  const event = args[0] as PointerEvent | undefined;
+  if (!radialShouldReplaceClubMenu(event)) return next(args);
+  if (typeof OnlineGameClick === "function" && OnlineGameClick()) return;
+  if (radialViewMode() !== "character" || typeof MouseIn !== "function") return next(args);
+  let found: any = null;
+  const height = (typeof ChatRoomCharacterViewWidth === "number" ? ChatRoomCharacterViewWidth : 500);
+  ChatRoomCharacterViewLoopCharacters((idx: number, cx: number, cy: number, space: number, zoom: number) => {
+   if (MouseIn(cx, cy, space, height * zoom)) { found = ChatRoomCharacterDrawlist[idx]; return true; }
+   return false;
+  });
+  if (!found || !Array.isArray(ChatRoomCharacter) || !ChatRoomCharacter.includes(found)) return next(args);
+  try { event?.preventDefault?.(); event?.stopPropagation?.(); } catch (_) { /* ignore */ }
+  const anchor = eventAnchor(event);
+  openWheel(found, anchor.x, anchor.y, false);
+ });
+ Seidr.tryHook("radialReplaceMap", "ChatRoomMapViewRightClick", 5, (args, next) => {
+  const event = args[0] as PointerEvent | undefined;
+  if (!radialShouldReplaceClubMenu(event)) return next(args);
+  if (typeof OnlineGameClick === "function" && OnlineGameClick()) return;
+  if (radialViewMode() !== "map") return next(args);
+  const character = typeof ChatRoomMapViewFocusedCharacter !== "undefined" ? ChatRoomMapViewFocusedCharacter : null;
+  const width = typeof ChatRoomCharacterViewWidth === "number" ? ChatRoomCharacterViewWidth : 500;
+  if (!character || (typeof MouseX === "number" && MouseX > width)) return next(args);
+  if (ChatRoomMapViewEditStarted || ["Tile", "Object"].includes(ChatRoomMapViewEditMode)) return next(args);
+  if (!Array.isArray(ChatRoomCharacter) || !ChatRoomCharacter.includes(character)) return next(args);
+  try { event?.preventDefault?.(); event?.stopPropagation?.(); } catch (_) { /* ignore */ }
+  const anchor = eventAnchor(event);
+  openWheel(character, anchor.x, anchor.y, true);
+ });
  // Capture the menu selection before Club invokes its callback. Keyboard
  // activation has no pointer position, so it falls back to the menu location.
  document.addEventListener("click", e => {
@@ -249,7 +298,12 @@ export function installRadial() {
   }
  }, {capture:true,signal});
  let consumedPointer: number | null = null;
- document.addEventListener("contextmenu", e => { if (!contextualPlugin && seidrGetSettings().radial.trigger === "right") openFromClick(e); }, {capture:true,signal});
+ document.addEventListener("contextmenu", e => {
+  if (seidrGetSettings().radial.trigger !== "right") return;
+  if (contextualPlugin && !seidrGetSettings().radial.replaceClubMenu) return;
+  if (contextualPlugin && e.altKey) return;
+  openFromClick(e);
+ }, {capture:true,signal});
  document.addEventListener("pointerdown", e => {
   const config = seidrGetSettings().radial;
   const modifier = {Shift:e.shiftKey, Ctrl:e.ctrlKey, Alt:e.altKey, Meta:e.metaKey}[config.modifier];

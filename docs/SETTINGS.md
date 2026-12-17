@@ -39,7 +39,7 @@ Hold the modifier, click someone in the room or on the map. If Freyas Action Man
 
 ![Action Wheel settings](../assets/docs/action-wheel-settings.png)
 
-Open a customizable activity wheel for a character in a room or on a map. **Activate Action Wheel** is on by default. Choose right click, middle click, or a modifier with left click, and adjust transparency. **Reopen last used wheel** remembers the last main wheel for the current browser session and is off by default. **Open Wheel Designer** lets you arrange actions and icons.
+Open a customizable activity wheel for a character in a room or on a map. **Activate Action Wheel** is on by default. Choose right click, middle click, or a modifier with left click, and adjust transparency. **Reopen last used wheel** remembers the last main wheel for the current browser session and is off by default. **Replace Club character menu** (off by default; shown when Open with is Right click) opens the wheel instead of Club’s character menu; Alt + right-click still opens Club’s menu. **Open Wheel Designer** lets you arrange actions and icons.
 
 See [Action Wheel documentation](ACTION_WHEEL.md) for the complete guide.
 

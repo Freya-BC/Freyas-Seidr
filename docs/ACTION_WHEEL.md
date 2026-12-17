@@ -9,16 +9,18 @@ The screenshot shows one possible customized wheel. Your actions and icons can l
 ## Open the wheel
 
 1. Make sure **Settings → General → Action Wheel → Activate Action Wheel** is enabled. It is on by default.
-2. Right-click a character in the room or on the map. Right-clicking empty space does not open the wheel.
+2. Right-click a character in the room or on the map. On Club builds with a character context menu, choose **Action Wheel** from that menu, or enable **Replace Club character menu** so right-click opens the wheel directly. Right-clicking empty space does not open the wheel.
 3. Select a segment to perform its activity. The wheel closes after a successful action.
 
 You can change the opening gesture under **Settings → General → Action Wheel → Open with**:
 
 | Gesture | How to open |
 |---|---|
-| Right click | Right-click a character. This is the default. |
+| Right click | Right-click a character. This is the default. On Club’s character menu, pick Action Wheel, unless Replace Club character menu is on. |
 | Middle click | Click a character with the mouse wheel or middle button. |
 | Modifier + left click | Hold the selected Shift, Ctrl, Alt, or Cmd/Meta key and left-click a character. |
+
+When **Replace Club character menu** is on and Open with is Right click, right-click opens the wheel immediately. Hold **Alt** and right-click to open Club’s character menu instead (Examine, Whisper, Admin, and so on). Chat message menus are unchanged.
 
 If you also use Fast Open Actions or another mod with a modifier-click shortcut, choose a different modifier to avoid a conflict. In map rooms, the wheel does not open over map controls or while you are editing the map.
 
@@ -85,6 +87,7 @@ Open **Settings → General → Action Wheel** to adjust these options:
 | Reopen last used wheel | Off | Opens the last main wheel you used during the current browser session. Otherwise the wheel opens on wheel 1. |
 | Open with | Right click | Chooses right click, middle click, or modifier + left click. |
 | Modifier | Shift | Chooses the key used with modifier + left click. |
+| Replace Club character menu | Off | When Open with is Right click, open the Action Wheel instead of Club’s character menu. Alt + right-click keeps the Club menu. |
 | Transparency | 20% | Adjusts the transparency of the wheel backgrounds. |
 | Open Wheel Designer | — | Opens the layout editor. |
 

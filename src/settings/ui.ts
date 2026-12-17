@@ -200,8 +200,10 @@ function seidrBuildGeneralHtml(): string {
 		'<div class="seidr-settings-row"><label><input type="checkbox" id="seidr-set-radial-enabled" /> Activate Action Wheel</label></div>',
 		'<div class="seidr-settings-row"><label><input type="checkbox" id="seidr-set-radial-reopen" /> Reopen last used wheel</label></div>',
 		'<div class="seidr-settings-field-row" style="margin-top:8px;"><label class="seidr-settings-field-label" for="seidr-set-radial-trigger">Open with</label><select id="seidr-set-radial-trigger"><option value="right">Right click</option><option value="middle">Middle click</option><option value="modified-left">Modifier + left click</option></select></div>',
-		'<div class="seidr-settings-field-row" id="seidr-radial-modifier-row" style="margin-top:8px;"><label class="seidr-settings-field-label" for="seidr-set-radial-modifier">Modifier</label><select id="seidr-set-radial-modifier">' + modOpts + '</select></div>',
+		'<div class="seidr-settings-field-row" id="seidr-radial-modifier-row" style="margin-top:8px;"><label class="seidr-settings-field-label" for="seidr-set-radial-modifier">modifier</label><select id="seidr-set-radial-modifier">' + modOpts + '</select></div>',
 		'<p class="seidr-settings-hint">When using a modifier, choose a different one from Fast Open Actions.</p>',
+		'<div class="seidr-settings-row" id="seidr-radial-replace-row" style="margin-top:8px;"><label><input type="checkbox" id="seidr-set-radial-replace" /> Replace Club character menu</label></div>',
+		'<p class="seidr-settings-hint" id="seidr-radial-replace-hint">When Open with is Right click, open the Action Wheel instead of Club’s character menu. Hold Alt and right-click for the Club menu.</p>',
 		'<div class="seidr-settings-field-row seidr-radial-transparency" style="margin-top:8px;"><label class="seidr-settings-field-label" for="seidr-set-radial-transparency">Transparency</label><input type="range" id="seidr-set-radial-transparency" min="0" max="100" step="5" /><output id="seidr-set-radial-value" for="seidr-set-radial-transparency"></output></div>',
 		'<div class="seidr-settings-row" style="margin-top:8px;"><button type="button" id="seidr-set-radial-designer">Open Wheel Designer</button></div>',
 		"</details>",
@@ -755,15 +757,22 @@ export function seidrRefreshSettingsUi() {
 	if (scheme) scheme.value = s.colorScheme;
 	const radialEnabled = $("seidr-set-radial-enabled") as HTMLInputElement | null;
 	const radialReopen = $("seidr-set-radial-reopen") as HTMLInputElement | null;
+	const radialReplace = $("seidr-set-radial-replace") as HTMLInputElement | null;
 	if (radialReopen) radialReopen.checked = s.radial.reopenLastWheel;
+	if (radialReplace) radialReplace.checked = s.radial.replaceClubMenu === true;
 	const radialTransparency = $("seidr-set-radial-transparency") as HTMLInputElement | null;
 	const radialValue = $("seidr-set-radial-value");
 	const radialTrigger = $("seidr-set-radial-trigger") as HTMLSelectElement | null;
 	const radialModifier = $("seidr-set-radial-modifier") as HTMLSelectElement | null;
 	const radialModifierRow = $("seidr-radial-modifier-row");
+	const radialReplaceRow = $("seidr-radial-replace-row");
+	const radialReplaceHint = $("seidr-radial-replace-hint");
 	if (radialTrigger) radialTrigger.value = s.radial.trigger;
 	if (radialModifier) radialModifier.value = s.radial.modifier;
 	if (radialModifierRow) radialModifierRow.hidden = s.radial.trigger !== "modified-left";
+	const showReplace = s.radial.trigger === "right";
+	if (radialReplaceRow) radialReplaceRow.hidden = !showReplace;
+	if (radialReplaceHint) radialReplaceHint.hidden = !showReplace;
 	if (radialEnabled) radialEnabled.checked = s.radial.enabled;
 	if (radialTransparency) radialTransparency.value = String(s.radial.transparency);
 	if (radialValue) radialValue.textContent = s.radial.transparency + "%";
@@ -846,19 +855,29 @@ export function seidrBindSettingsUi(onChange?: () => void) {
 	const radialTrigger = $("seidr-set-radial-trigger") as HTMLSelectElement | null;
 	const radialModifier = $("seidr-set-radial-modifier") as HTMLSelectElement | null;
 	const radialModifierRow = $("seidr-radial-modifier-row");
+	const radialReplaceRow = $("seidr-radial-replace-row");
+	const radialReplaceHint = $("seidr-radial-replace-hint");
+	const syncRadialReplaceVisibility = (trigger: string) => {
+		const showReplace = trigger === "right";
+		if (radialReplaceRow) radialReplaceRow.hidden = !showReplace;
+		if (radialReplaceHint) radialReplaceHint.hidden = !showReplace;
+	};
 	const persistRadialTrigger = () => {
 		const current = seidrGetSettings().radial;
 		const trigger = radialTrigger?.value === "middle" || radialTrigger?.value === "modified-left" ? radialTrigger.value : "right";
 		const modifier = FAST_OPEN_MODIFIERS.find(item => item.id === radialModifier?.value)?.id ?? "Shift";
 		seidrSaveSettings({radial: {...current, trigger, modifier}});
 		if (radialModifierRow) radialModifierRow.hidden = trigger !== "modified-left";
+		syncRadialReplaceVisibility(trigger);
 		onChange?.();
 	};
 	radialTrigger?.addEventListener("change", persistRadialTrigger);
 	radialModifier?.addEventListener("change", persistRadialTrigger);
 	const radialEnabled = $("seidr-set-radial-enabled") as HTMLInputElement | null;
 	const radialReopen = $("seidr-set-radial-reopen") as HTMLInputElement | null;
+	const radialReplace = $("seidr-set-radial-replace") as HTMLInputElement | null;
 	radialReopen?.addEventListener("change", () => { seidrSaveSettings({radial: {...seidrGetSettings().radial, reopenLastWheel: radialReopen.checked}}); onChange?.(); });
+	radialReplace?.addEventListener("change", () => { seidrSaveSettings({radial: {...seidrGetSettings().radial, replaceClubMenu: radialReplace.checked}}); onChange?.(); });
 	const radialTransparency = $("seidr-set-radial-transparency") as HTMLInputElement | null;
 	const radialValue = $("seidr-set-radial-value");
 	radialEnabled?.addEventListener("change", () => { seidrSaveSettings({radial: {...seidrGetSettings().radial, enabled: radialEnabled.checked}}); onChange?.(); });

@@ -1,10 +1,10 @@
 export type RadialEntry = { name: string; group: string; label: string; icon?: string };
 export type RadialTrigger = "right" | "middle" | "modified-left";
 export type RadialModifier = "Shift" | "Ctrl" | "Alt" | "Meta";
-export type RadialConfig = { enabled: boolean; transparency: number; trigger: RadialTrigger; modifier: RadialModifier; reopenLastWheel: boolean; wheels: RadialEntry[][] };
+export type RadialConfig = { enabled: boolean; transparency: number; trigger: RadialTrigger; modifier: RadialModifier; reopenLastWheel: boolean; replaceClubMenu: boolean; wheels: RadialEntry[][] };
 export const CUDDLE: RadialEntry = { name: "__cuddle", group: "ItemArms", label: "Hold" };
 export function radialDefaults(): RadialConfig {
- return { enabled: true, transparency: 20, trigger: "right", modifier: "Shift", reopenLastWheel: false, wheels: [
+ return { enabled: true, transparency: 20, trigger: "right", modifier: "Shift", reopenLastWheel: false, replaceClubMenu: false, wheels: [
   [CUDDLE,
    {name:"Pet",group:"ItemHead",label:"Pet Head",icon:"png-pet-head"},
    {name:"TakeCare",group:"ItemHead",label:"Brush Hair",icon:"png-brush"},
@@ -43,5 +43,5 @@ export function normalizeRadial(raw: unknown): RadialConfig {
  wheels[0] = [CUDDLE, ...wheels[0].slice(0,7)];
  const trigger: RadialTrigger = data.trigger === "middle" || data.trigger === "modified-left" ? data.trigger : "right";
  const modifier: RadialModifier = ["Shift", "Ctrl", "Alt", "Meta"].includes(data.modifier) ? data.modifier : "Shift";
- return {enabled: data.enabled !== false, transparency: typeof data.transparency === "number" && Number.isFinite(data.transparency) ? Math.max(0, Math.min(100, data.transparency)) : 20, trigger, modifier, reopenLastWheel: data.reopenLastWheel === true, wheels};
+ return {enabled: data.enabled !== false, transparency: typeof data.transparency === "number" && Number.isFinite(data.transparency) ? Math.max(0, Math.min(100, data.transparency)) : 20, trigger, modifier, reopenLastWheel: data.reopenLastWheel === true, replaceClubMenu: data.replaceClubMenu === true, wheels};
 }

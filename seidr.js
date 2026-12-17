@@ -1,4 +1,4 @@
-/* Seidr v2.2.28 — page-context IIFE. Dev gist / Pages / FUSAM sibling. */
+/* Seidr v2.2.30 — page-context IIFE. Dev gist / Pages / FUSAM sibling. */
 (function () {
 	"use strict";
 	if (window.__SeidrPageLoaded) return;
@@ -42,7 +42,7 @@
   window.Seidr = Seidr;
 
   // src/defaults.ts
-  Seidr.VERSION = "2.2.28";
+  Seidr.VERSION = "2.2.30";
   Seidr.FULL_NAME = "Seidr";
   Seidr.PREFIX = "Seidr_";
   Seidr.HIDDEN = "Seidr";
@@ -1539,7 +1539,7 @@
   // src/radial/model.ts
   var CUDDLE = { name: "__cuddle", group: "ItemArms", label: "Hold" };
   function radialDefaults() {
-    return { enabled: true, transparency: 20, trigger: "right", modifier: "Shift", reopenLastWheel: false, wheels: [
+    return { enabled: true, transparency: 20, trigger: "right", modifier: "Shift", reopenLastWheel: false, replaceClubMenu: false, wheels: [
       [
         CUDDLE,
         { name: "Pet", group: "ItemHead", label: "Pet Head", icon: "png-pet-head" },
@@ -1582,7 +1582,7 @@
     wheels[0] = [CUDDLE, ...wheels[0].slice(0, 7)];
     const trigger = data.trigger === "middle" || data.trigger === "modified-left" ? data.trigger : "right";
     const modifier = ["Shift", "Ctrl", "Alt", "Meta"].includes(data.modifier) ? data.modifier : "Shift";
-    return { enabled: data.enabled !== false, transparency: typeof data.transparency === "number" && Number.isFinite(data.transparency) ? Math.max(0, Math.min(100, data.transparency)) : 20, trigger, modifier, reopenLastWheel: data.reopenLastWheel === true, wheels };
+    return { enabled: data.enabled !== false, transparency: typeof data.transparency === "number" && Number.isFinite(data.transparency) ? Math.max(0, Math.min(100, data.transparency)) : 20, trigger, modifier, reopenLastWheel: data.reopenLastWheel === true, replaceClubMenu: data.replaceClubMenu === true, wheels };
   }
 
   // src/animations/model.ts
@@ -21146,8 +21146,10 @@
       '<div class="seidr-settings-row"><label><input type="checkbox" id="seidr-set-radial-enabled" /> Activate Action Wheel</label></div>',
       '<div class="seidr-settings-row"><label><input type="checkbox" id="seidr-set-radial-reopen" /> Reopen last used wheel</label></div>',
       '<div class="seidr-settings-field-row" style="margin-top:8px;"><label class="seidr-settings-field-label" for="seidr-set-radial-trigger">Open with</label><select id="seidr-set-radial-trigger"><option value="right">Right click</option><option value="middle">Middle click</option><option value="modified-left">Modifier + left click</option></select></div>',
-      '<div class="seidr-settings-field-row" id="seidr-radial-modifier-row" style="margin-top:8px;"><label class="seidr-settings-field-label" for="seidr-set-radial-modifier">Modifier</label><select id="seidr-set-radial-modifier">' + modOpts + "</select></div>",
+      '<div class="seidr-settings-field-row" id="seidr-radial-modifier-row" style="margin-top:8px;"><label class="seidr-settings-field-label" for="seidr-set-radial-modifier">modifier</label><select id="seidr-set-radial-modifier">' + modOpts + "</select></div>",
       '<p class="seidr-settings-hint">When using a modifier, choose a different one from Fast Open Actions.</p>',
+      '<div class="seidr-settings-row" id="seidr-radial-replace-row" style="margin-top:8px;"><label><input type="checkbox" id="seidr-set-radial-replace" /> Replace Club character menu</label></div>',
+      '<p class="seidr-settings-hint" id="seidr-radial-replace-hint">When Open with is Right click, open the Action Wheel instead of Club\u2019s character menu. Hold Alt and right-click for the Club menu.</p>',
       '<div class="seidr-settings-field-row seidr-radial-transparency" style="margin-top:8px;"><label class="seidr-settings-field-label" for="seidr-set-radial-transparency">Transparency</label><input type="range" id="seidr-set-radial-transparency" min="0" max="100" step="5" /><output id="seidr-set-radial-value" for="seidr-set-radial-transparency"></output></div>',
       '<div class="seidr-settings-row" style="margin-top:8px;"><button type="button" id="seidr-set-radial-designer">Open Wheel Designer</button></div>',
       "</details>",
@@ -21632,15 +21634,22 @@
     if (scheme) scheme.value = s.colorScheme;
     const radialEnabled = $2("seidr-set-radial-enabled");
     const radialReopen = $2("seidr-set-radial-reopen");
+    const radialReplace = $2("seidr-set-radial-replace");
     if (radialReopen) radialReopen.checked = s.radial.reopenLastWheel;
+    if (radialReplace) radialReplace.checked = s.radial.replaceClubMenu === true;
     const radialTransparency = $2("seidr-set-radial-transparency");
     const radialValue = $2("seidr-set-radial-value");
     const radialTrigger = $2("seidr-set-radial-trigger");
     const radialModifier = $2("seidr-set-radial-modifier");
     const radialModifierRow = $2("seidr-radial-modifier-row");
+    const radialReplaceRow = $2("seidr-radial-replace-row");
+    const radialReplaceHint = $2("seidr-radial-replace-hint");
     if (radialTrigger) radialTrigger.value = s.radial.trigger;
     if (radialModifier) radialModifier.value = s.radial.modifier;
     if (radialModifierRow) radialModifierRow.hidden = s.radial.trigger !== "modified-left";
+    const showReplace = s.radial.trigger === "right";
+    if (radialReplaceRow) radialReplaceRow.hidden = !showReplace;
+    if (radialReplaceHint) radialReplaceHint.hidden = !showReplace;
     if (radialEnabled) radialEnabled.checked = s.radial.enabled;
     if (radialTransparency) radialTransparency.value = String(s.radial.transparency);
     if (radialValue) radialValue.textContent = s.radial.transparency + "%";
@@ -21723,20 +21732,33 @@
     const radialTrigger = $2("seidr-set-radial-trigger");
     const radialModifier = $2("seidr-set-radial-modifier");
     const radialModifierRow = $2("seidr-radial-modifier-row");
+    const radialReplaceRow = $2("seidr-radial-replace-row");
+    const radialReplaceHint = $2("seidr-radial-replace-hint");
+    const syncRadialReplaceVisibility = (trigger) => {
+      const showReplace = trigger === "right";
+      if (radialReplaceRow) radialReplaceRow.hidden = !showReplace;
+      if (radialReplaceHint) radialReplaceHint.hidden = !showReplace;
+    };
     const persistRadialTrigger = () => {
       const current = seidrGetSettings().radial;
       const trigger = radialTrigger?.value === "middle" || radialTrigger?.value === "modified-left" ? radialTrigger.value : "right";
       const modifier = FAST_OPEN_MODIFIERS.find((item) => item.id === radialModifier?.value)?.id ?? "Shift";
       seidrSaveSettings({ radial: { ...current, trigger, modifier } });
       if (radialModifierRow) radialModifierRow.hidden = trigger !== "modified-left";
+      syncRadialReplaceVisibility(trigger);
       onChange?.();
     };
     radialTrigger?.addEventListener("change", persistRadialTrigger);
     radialModifier?.addEventListener("change", persistRadialTrigger);
     const radialEnabled = $2("seidr-set-radial-enabled");
     const radialReopen = $2("seidr-set-radial-reopen");
+    const radialReplace = $2("seidr-set-radial-replace");
     radialReopen?.addEventListener("change", () => {
       seidrSaveSettings({ radial: { ...seidrGetSettings().radial, reopenLastWheel: radialReopen.checked } });
+      onChange?.();
+    });
+    radialReplace?.addEventListener("change", () => {
+      seidrSaveSettings({ radial: { ...seidrGetSettings().radial, replaceClubMenu: radialReplace.checked } });
       onChange?.();
     });
     const radialTransparency = $2("seidr-set-radial-transparency");
@@ -22630,6 +22652,18 @@
     root4.style.top = geometry.top + "px";
     render2();
   }
+  function radialShouldReplaceClubMenu(event) {
+    const cfg = seidrGetSettings().radial;
+    if (!cfg.enabled || !cfg.replaceClubMenu || cfg.trigger !== "right") return false;
+    if (event?.altKey) return false;
+    return true;
+  }
+  function eventAnchor(event) {
+    return {
+      x: typeof event?.clientX === "number" ? event.clientX : window.innerWidth / 2,
+      y: typeof event?.clientY === "number" ? event.clientY : window.innerHeight / 2
+    };
+  }
   function installRadialMapGrid() {
     Seidr.tryHook("radialMapGrid", "ChatRoomMapViewDrawGrid", 6, (args, next) => {
       mapHitboxes = [];
@@ -22680,6 +22714,47 @@
       }
       return next(args);
     });
+    Seidr.tryHook("radialReplaceChar", "ChatRoomCharacterViewRightClick", 5, (args, next) => {
+      const event = args[0];
+      if (!radialShouldReplaceClubMenu(event)) return next(args);
+      if (typeof OnlineGameClick === "function" && OnlineGameClick()) return;
+      if (radialViewMode() !== "character" || typeof MouseIn !== "function") return next(args);
+      let found = null;
+      const height = typeof ChatRoomCharacterViewWidth === "number" ? ChatRoomCharacterViewWidth : 500;
+      ChatRoomCharacterViewLoopCharacters((idx, cx, cy, space, zoom) => {
+        if (MouseIn(cx, cy, space, height * zoom)) {
+          found = ChatRoomCharacterDrawlist[idx];
+          return true;
+        }
+        return false;
+      });
+      if (!found || !Array.isArray(ChatRoomCharacter) || !ChatRoomCharacter.includes(found)) return next(args);
+      try {
+        event?.preventDefault?.();
+        event?.stopPropagation?.();
+      } catch (_) {
+      }
+      const anchor = eventAnchor(event);
+      openWheel(found, anchor.x, anchor.y, false);
+    });
+    Seidr.tryHook("radialReplaceMap", "ChatRoomMapViewRightClick", 5, (args, next) => {
+      const event = args[0];
+      if (!radialShouldReplaceClubMenu(event)) return next(args);
+      if (typeof OnlineGameClick === "function" && OnlineGameClick()) return;
+      if (radialViewMode() !== "map") return next(args);
+      const character = typeof ChatRoomMapViewFocusedCharacter !== "undefined" ? ChatRoomMapViewFocusedCharacter : null;
+      const width = typeof ChatRoomCharacterViewWidth === "number" ? ChatRoomCharacterViewWidth : 500;
+      if (!character || typeof MouseX === "number" && MouseX > width) return next(args);
+      if (ChatRoomMapViewEditStarted || ["Tile", "Object"].includes(ChatRoomMapViewEditMode)) return next(args);
+      if (!Array.isArray(ChatRoomCharacter) || !ChatRoomCharacter.includes(character)) return next(args);
+      try {
+        event?.preventDefault?.();
+        event?.stopPropagation?.();
+      } catch (_) {
+      }
+      const anchor = eventAnchor(event);
+      openWheel(character, anchor.x, anchor.y, true);
+    });
     document.addEventListener("click", (e) => {
       if (contextualPlugin && e.detail > 0 && e.target instanceof Element && e.target.closest(".contextual-menu")) {
         contextualClick = { x: e.clientX, y: e.clientY };
@@ -22687,7 +22762,10 @@
     }, { capture: true, signal });
     let consumedPointer = null;
     document.addEventListener("contextmenu", (e) => {
-      if (!contextualPlugin && seidrGetSettings().radial.trigger === "right") openFromClick(e);
+      if (seidrGetSettings().radial.trigger !== "right") return;
+      if (contextualPlugin && !seidrGetSettings().radial.replaceClubMenu) return;
+      if (contextualPlugin && e.altKey) return;
+      openFromClick(e);
     }, { capture: true, signal });
     document.addEventListener("pointerdown", (e) => {
       const config = seidrGetSettings().radial;
@@ -25727,7 +25805,7 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
     id: "seidr-action-wheel-map-cuddle-reactions",
     title: "A big Seidr update!",
     items: [
-      { title: "Action Wheel", body: "Right-click a character in a room or on a map for quick access to activities. Arrange your favorite actions and icons in the Wheel Designer, and switch between wheels using the arrows. You can also change the opening gesture under General \u2192 Action Wheel." },
+      { title: "Action Wheel", body: "Right-click a character in a room or on a map for quick access to activities. Arrange your favorite actions and icons in the Wheel Designer, and switch between wheels using the arrows. You can also change the opening gesture under General \u2192 Action Wheel, or enable Replace Club character menu to skip Club\u2019s right-click menu (Alt + right-click keeps it)." },
       { title: "Map Cuddle", body: "Pull and cuddle together in map rooms when the room and seating allow it. Your cuddle positions follow the map zoom, and you can adjust Pull and Cuddle offsets independently under General \u2192 Cuddle." },
       { title: "Wiggles and wing flaps", body: "Bring your ears, tail, and wings to life! Configure wiggle sets under Animations \u2192 Wiggle, including their frames, amount, and delay. Play them together in animation clips or reactions, or use the optional Fast Wiggle button for quick access." },
       { title: "Reaction Engine", body: "Create your own reactions under the Reaction tab. Trigger them when you perform or receive an activity, say a specific phrase, or climax, then run a sequence of chat messages, animations, wiggles, or actions. For example, make your ears and tail wiggle when someone caresses your ears." },
