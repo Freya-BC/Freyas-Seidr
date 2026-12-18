@@ -147,6 +147,7 @@ export function rmStylesCss(): string {
 		"  width: min(92vw, 420px); background: rgb(var(--seidr-rgb-241c30, 36 28 48) / 0.98); border: 1px solid rgba(255,255,255,0.14);",
 		"  border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 8px;",
 		"  color: var(--seidr-color-f0e6d4, #f0e6d4); box-shadow: 0 12px 40px rgba(0,0,0,0.55);",
+		"  font: 13px/1.35 system-ui, -apple-system, Segoe UI, sans-serif;",
 		"}",
 		".seidr-rm-dialog h4 { margin: 0; color: var(--seidr-color-d4a017, #d4a017); }",
 		".seidr-rm-dialog-msg { margin: 0; font-size: 13px; line-height: 1.4; color: var(--seidr-color-f0e6d4, #f0e6d4); }",
