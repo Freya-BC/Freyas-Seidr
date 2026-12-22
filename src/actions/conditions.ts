@@ -1,4 +1,5 @@
 /** Evaluate Seidr Action availability conditions (OR of AND groups). */
+import { seidrPoseAvailable } from "./model";
 import type { SeidrAction, SeidrActionItemRef, SeidrCondRule } from "./model";
 
 /** Slots to probe for a listed asset: its catalog slot plus the action's activity zones. */
@@ -78,9 +79,13 @@ function evalRule(rule: SeidrCondRule, source: any, target: any): boolean {
 				break;
 			case "canChangePose": {
 				const pose = rule.pose || "Kneel";
-				if (typeof PoseCanChangeUnaided === "function") ok = !!PoseCanChangeUnaided(C, pose as any);
-				else if (typeof C.CanChangeToPose === "function") ok = !!C.CanChangeToPose(pose);
-				else ok = true;
+				if (typeof PoseCanChangeUnaided === "function") {
+					ok = !!PoseCanChangeUnaided(C, pose as any);
+				} else if (typeof C.CanChangeToPose === "function") {
+					ok = !!C.CanChangeToPose(pose);
+				} else {
+					ok = seidrPoseAvailable(C, pose);
+				}
 				break;
 			}
 			case "accessible": {

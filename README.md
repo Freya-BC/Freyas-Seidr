@@ -99,6 +99,7 @@ Open another character → **Item Torso** → **Activities**:
 | **Cuddle Into** | You cuddle into them (they are hub). Does not clear their left/right. |
 | **Remove Left / Right / Cuddle** | Clear that person from your slot. |
 | **Leave** | Step out of someone else’s hold. |
+| **Position over the face** / **Get up from Face** | Head slot: cuddle-into face scene with Kneeling Spread, Hogtied Suspension lowered to the floor, and height align; the target opens her mouth with tongue out. Get up shows while you are cuddled into them and they are still Hogtied with Suspension; it removes the cuddle, resets height, and removes Suspension. |
 
 - Gold **L / R / C** marks show who fills a slot; the shared button is outlined.
 - Hands are **not** required for holds / remove / leave.
@@ -206,7 +207,7 @@ More detail: [`docs/REACTIONS.md`](docs/REACTIONS.md).
 | **Member** | Member ID, Commands → People alias, or room Name/Nickname. Multi-word: `"Long Nick"`. |
 | **`/a` action** | Call name from **Settings → Commands → Actions**. |
 | **`/strip` slot** | Clothing group (`Shoes`, `Cloth`, …) or `all:Cloth` for a family bundle. |
-| **Pose / animation** | Shared pose catalog / your Animations list. |
+| **Pose / animation** | Shared pose catalog (including Spread / Hogtied / Suspension) / your Animations list. Dialog **Positions** works on yourself and others; **Suspend** inverts the current pose. |
 
 **Tab** opens Seidr autocomplete (W/S or arrows, E/Enter, Esc) for Seidr commands and Club `/beep` / `/whisper`. After `/poses`, Seidr posts a public Action line with unique Self/Other text.
 

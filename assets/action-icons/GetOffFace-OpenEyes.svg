@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="221" height="221" viewBox="0 0 221 221">
+<title>Get Off Face</title>
+<defs>
+ <linearGradient id="skin" x2="0.22" y2="1">
+  <stop stop-color="#f8d3c4"/><stop offset=".64" stop-color="#edcec7"/><stop offset="1" stop-color="#efb6a8"/>
+ </linearGradient>
+ <radialGradient id="blush"><stop stop-color="#ed8c81" stop-opacity=".65"/><stop offset="1" stop-color="#f59d91" stop-opacity="0"/></radialGradient>
+</defs>
+<g stroke="#120e0e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+ <g id="profile">
+  <path fill="url(#skin)" d="M-8 156 C12 145 27 142 44 144 C54 145 59 148 68 146 C77 144 84 137 88 137 C94 137 93 147 99 147 C104 147 106 143 111 146 C116 144 118 146 122 149 C129 154 136 153 142 157 C153 164 148 178 139 192 C135 199 160 204 191 225 H-8Z"/>
+  <path fill="#cb8973" stroke="none" d="M139 189 Q130 200 179 221 L139 222 Q119 218 123 207Z"/>
+  <path d="M140 190 Q128 210 103 224" stroke-width="2.1" fill="none"/>
+  <ellipse cx="81" cy="197" rx="33" ry="25" fill="url(#blush)" stroke="none"/>
+  <path transform="translate(2 -9)" fill="#784637" stroke="none" d="M47 164 C42 162 33 175 39 199 Q38 179 48 168 Q50 165 47 164"/>
+  <g id="open-eye" transform="translate(64 181) rotate(-90)" stroke="none">
+   <defs><clipPath id="lid"><path d="M-15 3 Q-4 -10 14 -5 Q12 4 9 7 Q-2 10 -15 3Z"/></clipPath></defs>
+   <g clip-path="url(#lid)">
+    <rect x="-16" y="-10" width="32" height="22" fill="#fff9f5"/>
+    <ellipse cx="7" cy="0" rx="6.8" ry="9" fill="#362023"/>
+    <ellipse cx="7" cy="1" rx="5.2" ry="6.7" fill="#a65c35"/>
+    <ellipse cx="7.5" cy="-1" rx="3.7" ry="6" fill="#26191b"/>
+    <circle cx="5" cy="-2" r="2" fill="white"/>
+    <circle cx="9" cy="4" r="1" fill="#ffcf96"/>
+   </g>
+   <path fill="#29191c" d="M-18 6 Q-9 -10 15 -6 Q-5 -5 -18 6 M-12 1 L-17 -3 L-9 -1 M-7 -2 L-11 -6 L-3 -4"/>
+   <path d="M-8 7 Q0 10 8 7" fill="none" stroke="#804a42" stroke-width="1.1"/>
+  </g>
+  <path transform="translate(0 -2)" fill="#db8178" stroke="none" d="M104 152 L110 149 Q117 145 121 151 Q113 160 104 152"/>
+  <path d="M111 146 Q113 153 111 160" fill="none" stroke-width="1.7"/>
+  <path d="M92 152 Q89 150 87 154" fill="none" stroke="#854f42" stroke-width="1.45"/>
+  <path fill="#fff" stroke="none" d="M78 187 Q84 184 86 187 Q83 190 78 187"/>
+  <path fill="#583d39" stroke-width="2.3" d="M-6 133 Q23 125 46 145 Q33 141 20 144 Q39 159 32 184 Q31 165 13 158 Q33 184 15 215 Q19 202 12 191 Q16 211 5 228 H-6Z"/>
+  <path fill="#966050" stroke="none" d="M-2 141 Q16 134 34 146 Q17 140 -2 148 M1 159 Q17 173 18 190 Q11 172 1 173"/>
+ </g>
+ <g id="seated" transform="translate(0 -39)">
+  <path fill="url(#skin)" d="M32 -5 C34 30 -1 52 10 92 C20 132 59 146 99 129 Q149 111 225 102 V41 Q163 31 130 40 Q115 18 118 -6"/>
+  <path fill="#c28565" stroke="none" d="M12 93 Q30 145 99 127 Q155 107 224 100 V93 Q157 98 99 121 Q41 144 12 93"/>
+  <ellipse cx="50" cy="84" rx="34" ry="33" fill="url(#blush)" stroke="none"/>
+  <path fill="white" stroke="none" d="M23 76 Q21 61 36 51 Q28 61 28 72 Q25 79 23 76"/>
+  <circle fill="white" stroke="none" cx="26" cy="83" r="2"/>
+  <ellipse cx="128" cy="83" rx="44" ry="32" fill="url(#blush)" stroke="none"/>
+  <path fill="#fff" stroke="none" d="M112 68 Q128 48 164 51 Q139 54 112 68"/>
+  <ellipse fill="white" stroke="none" cx="105" cy="74" rx="3" ry="2"/>
+ </g>
+ <g id="direction" transform="translate(186 150) scale(1 -1)">
+  <path fill="#fff" stroke-width="4" d="M-10 -30 H10 V1 H25 L0 30 L-25 1 H-10Z"/>
+ </g>
+</g>
+</svg>

@@ -25,6 +25,10 @@ const SEIDR_POSE_CHAT: Record<string, Record<SeidrPoseChatSide, string>> = {
 		self: "SourceCharacter kneels and spreads PronounPossessive knees apart.",
 		other: "SourceCharacter spreads TargetCharacter's knees while TargetCharacter kneels.",
 	},
+	Spread: {
+		self: "SourceCharacter stands and spreads PronounPossessive legs apart.",
+		other: "SourceCharacter spreads TargetCharacter's legs while TargetCharacter stands.",
+	},
 	BaseUpper: {
 		self: "SourceCharacter lets PronounPossessive arms hang relaxed at PronounPossessive sides.",
 		other: "SourceCharacter eases TargetCharacter's arms down to hang relaxed.",
@@ -56,6 +60,34 @@ const SEIDR_POSE_CHAT: Record<string, Record<SeidrPoseChatSide, string>> = {
 	Hogtied: {
 		self: "SourceCharacter settles onto PronounPossessive belly.",
 		other: "SourceCharacter lays TargetCharacter down onto TargetPronounPossessive belly.",
+	},
+	Suspension: {
+		self: "SourceCharacter hangs inverted in suspension.",
+		other: "SourceCharacter suspends TargetCharacter upside down.",
+	},
+	Unsuspend: {
+		self: "SourceCharacter comes down from suspension.",
+		other: "SourceCharacter lowers TargetCharacter out of suspension.",
+	},
+	HogtiedSuspension: {
+		self: "SourceCharacter hangs inverted on PronounPossessive belly in suspension.",
+		other: "SourceCharacter suspends TargetCharacter upside down on TargetPronounPossessive belly.",
+	},
+	HeightRaise: {
+		self: "SourceCharacter raises PronounPossessive height.",
+		other: "SourceCharacter raises TargetCharacter's height.",
+	},
+	HeightLower: {
+		self: "SourceCharacter lowers PronounPossessive height.",
+		other: "SourceCharacter lowers TargetCharacter's height.",
+	},
+	HeightSet: {
+		self: "SourceCharacter adjusts PronounPossessive height.",
+		other: "SourceCharacter adjusts TargetCharacter's height.",
+	},
+	HeightReset: {
+		self: "SourceCharacter returns PronounPossessive height to normal.",
+		other: "SourceCharacter returns TargetCharacter's height to normal.",
 	},
 };
 

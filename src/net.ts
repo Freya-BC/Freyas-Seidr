@@ -3,6 +3,13 @@ import { Seidr } from "./seidr";
 import { SeidrState } from "./state";
 import { seidrPresentMap, seidrYieldOnEchoSync } from "./room";
 import { seidrNatural } from "./draw";
+import {
+	seidrHeightAcceptSetFrom,
+	seidrHeightApplyWire,
+	seidrHeightClearAll,
+	seidrHeightClearMember,
+	seidrHeightOwnWire,
+} from "./poses/height";
 
 /** Void-disconnect seat hold before automatic prune (ms). */
 var SEIDR_GRACE_MS = 45000;
@@ -296,17 +303,35 @@ function seidrPublishOurs(target?: number) {
 	if (seidrOwnsHub(Player.MemberNumber)) seidrPublishHub(Player.MemberNumber, target);
 }
 
-function seidrHello(want?: boolean, target?: number) {
+function seidrHello(want?: boolean, target?: number, opts?: { setH?: number }) {
 	var mine = seidrMyProto();
+	var h = seidrHeightOwnWire();
+	var setH = opts && typeof opts.setH === "number" ? opts.setH : undefined;
 	// The initial broadcast must stay v1 so builds without v2 can still discover us.
 	var fmt = typeof target === "number" ? seidrFormatFor(target) : 1;
 	if (fmt === 2) {
-		seidrSendV2([0, mine, Seidr.VERSION, want ? 1 : 0], target);
+		var arr: any[] = [0, mine, Seidr.VERSION, want ? 1 : 0, h];
+		if (typeof setH === "number") arr.push(setH);
+		seidrSendV2(arr, target);
 		return;
 	}
-	var payload: any = { t: "hello", v: 1, ver: Seidr.VERSION, reply: !!want };
+	var payload: any = { t: "hello", v: 1, ver: Seidr.VERSION, reply: !!want, h: h };
 	if (mine >= 2) payload.proto = mine;
+	if (typeof setH === "number") payload.setH = setH;
 	seidrSend(payload, target);
+}
+
+/** Re-announce own height after a local commit (want:0). */
+function seidrPublishHeightHello() {
+	if (!seidrFormatFor()) return;
+	seidrHello(false);
+}
+
+/** Ask another player to take height (targeted hello with setH). */
+function seidrRequestHeightOn(member: number, percent: number | null) {
+	if (typeof member !== "number") return;
+	var setH = percent == null ? -1 : Math.max(0, Math.min(100, Math.round(percent)));
+	seidrHello(false, member, { setH: setH });
 }
 
 function seidrSyncRequest(target?: number) {
@@ -343,10 +368,17 @@ Seidr.peerHas = function (member) {
 	return !!(seidrPeers && seidrPeers[member]);
 };
 
-function seidrOnHello(from, payload) {
+function seidrOnHello(from, payload, targetedToSelf?: boolean) {
 	if (typeof from !== "number") return;
 	var proto = payload && typeof payload.proto === "number" ? payload.proto : 1;
 	seidrPeers[from] = { at: Date.now(), ver: payload && (payload.ver || payload.v), proto: proto };
+	if (payload && Object.prototype.hasOwnProperty.call(payload, "h")) {
+		seidrHeightApplyWire(from, payload.h);
+	}
+	if (targetedToSelf && payload && Object.prototype.hasOwnProperty.call(payload, "setH")) {
+		// setH only when this Hidden message was addressed to the local player.
+		try { seidrHeightAcceptSetFrom(from, payload.setH); } catch (eSet) { /* ignore */ }
+	}
 	var want = payload && (payload.want != null ? payload.want : payload.reply);
 	if (want) {
 		seidrHello(false, from);
@@ -404,6 +436,9 @@ function seidrOnActivityMessage(data) {
 	if (typeof source !== "number") source = typeof data.Sender === "number" ? data.Sender : null;
 	if (typeof source !== "number" || typeof target !== "number") return;
 	Seidr.setHubs(Seidr.applyNamed(Seidr.getHubs(), source, target, name));
+	if (typeof Seidr.facePositionOnActivity === "function") {
+		try { Seidr.facePositionOnActivity(source, target, name); } catch (eFace) { /* ignore */ }
+	}
 	seidrReconcileGrace();
 }
 
@@ -461,7 +496,15 @@ function seidrMember(v: any): number | null {
 function seidrDecodeV2(arr: any): { kind: string; payload: any; draw?: any } | null {
 	if (!Array.isArray(arr) || typeof arr[0] !== "number") return null;
 	if (arr[0] === 0) {
-		return { kind: "hello", payload: { t: "hello", ver: arr[2], proto: typeof arr[1] === "number" ? arr[1] : 2, want: !!arr[3] } };
+		var helloPayload: any = {
+			t: "hello",
+			ver: arr[2],
+			proto: typeof arr[1] === "number" ? arr[1] : 2,
+			want: !!arr[3],
+		};
+		if (typeof arr[4] === "number" && isFinite(arr[4])) helloPayload.h = arr[4];
+		if (typeof arr[5] === "number" && isFinite(arr[5])) helloPayload.setH = arr[5];
+		return { kind: "hello", payload: helloPayload };
 	}
 	if (arr[0] === 1) {
 		var hub = seidrMember(arr[1]);
@@ -495,8 +538,8 @@ function seidrDecodeV2(arr: any): { kind: string; payload: any; draw?: any } | n
 	return null;
 }
 
-function seidrDispatch(from: number | null, kind: string, payload: any, draw?: any) {
-	if (kind === "hello") seidrOnHello(from, payload);
+function seidrDispatch(from: number | null, kind: string, payload: any, draw?: any, targetedToSelf?: boolean) {
+	if (kind === "hello") seidrOnHello(from, payload, targetedToSelf);
 	else if (kind === "state") {
 		seidrOnState(payload, from);
 		if (draw) seidrOnDrawSync(from, draw);
@@ -510,6 +553,8 @@ Seidr.installNet = function () {
 	Seidr.publishChanged = seidrPublishChanged;
 	Seidr.publishDrawSync = function (hubMember, target) { seidrPublishDrawSync(hubMember, target); };
 	Seidr.hello = function (reply, target) { seidrHello(reply, target); };
+	Seidr.publishHeightHello = seidrPublishHeightHello;
+	Seidr.requestHeightOn = seidrRequestHeightOn;
 	Seidr.syncRequest = function (target) { seidrSyncRequest(target); };
 	Seidr.flushNet = seidrFlushQueue;
 
@@ -527,13 +572,23 @@ Seidr.installNet = function () {
 		try {
 			if (data && data.Type === "Hidden" && data.Content === Seidr.HIDDEN) {
 				var from = typeof data.Sender === "number" ? data.Sender : null;
+				// setH is only sent on targeted hellos. Club keeps Target on the sender's
+				// outbound copy but omits it when delivering to the sole recipient, so
+				// treat "Target is me" OR "Target absent" as delivered-to-self. AllowItem
+				// inside seidrHeightAcceptSetFrom still gates who may change our height.
+				var targetedToSelf = !!(
+					typeof Player !== "undefined" &&
+					Player &&
+					typeof Player.MemberNumber === "number" &&
+					(data.Target === Player.MemberNumber || typeof data.Target !== "number")
+				);
 				var s2 = seidrMyProto() >= 2 ? Seidr.dictValue(data.Dictionary, "S") : null;
 				if (s2) {
 					var dec = seidrDecodeV2(s2);
-					if (dec) seidrDispatch(from, dec.kind, dec.payload, dec.draw);
+					if (dec) seidrDispatch(from, dec.kind, dec.payload, dec.draw, targetedToSelf);
 				} else {
 					var payload = seidrPayload(data);
-					if (payload && typeof payload.t === "string") seidrDispatch(from, payload.t, payload);
+					if (payload && typeof payload.t === "string") seidrDispatch(from, payload.t, payload, undefined, targetedToSelf);
 				}
 			} else if (data && data.Type === "Hidden") {
 				seidrYieldOnEchoSync(data);
@@ -579,6 +634,7 @@ Seidr.installNet = function () {
 			var left = data && typeof data.SourceMemberNumber === "number" ? data.SourceMemberNumber : null;
 			if (left != null) delete seidrPeers[left];
 			if (left != null && seidrNatural) delete seidrNatural[left];
+			if (left != null) seidrHeightClearMember(left);
 			if (left != null) seidrStartGrace(left);
 			seidrPruneRoom();
 		} catch (e) { /* ignore */ }
@@ -592,6 +648,7 @@ Seidr.installNet = function () {
 		seidrPeers = {};
 		seidrLastBroadcast = {};
 		Seidr.setHubs({});
+		seidrHeightClearAll();
 		if (typeof Seidr.clearDrawSyncOverlays === "function") {
 			try { Seidr.clearDrawSyncOverlays(); } catch (e) { /* ignore */ }
 		}

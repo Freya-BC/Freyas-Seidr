@@ -103,11 +103,12 @@ Hands and Club clothing permission still apply. See [UNDRESS.md](UNDRESS.md).
 /p 12345 Standing (legs)
 ```
 
-- Member rules match `/a` (ID, People alias, room Name/Nickname, quotes for multi-word).
-- Pose names use the shared Seidr pose catalog (friendly labels in autocomplete).
+- Member rules match `/a` (ID, People alias, room Name/Nickname, quotes for multi-word). Use `me` for yourself.
+- Pose names use the shared Seidr pose catalog (friendly labels in autocomplete), including hidden Club poses **Spread**, **Hogtied**, and **Suspension** (invert addon on the current pose). Dialog **Positions** uses **Suspend** to toggle that invert on the pose already showing.
 - Struggle/aided lower poses still appear (e.g. **Kneel** while wearing a leg binder), matching Club’s pose menu.
 - You need Club permission to change someone else’s pose.
 - After a successful pose change, Seidr posts a **public Action** line (unique Self/Other text per pose, with Club-style names/pronouns).
+- The Dialog **Positions** button (tooltip on the character menu) opens the same catalog for yourself or another player.
 
 ---
 

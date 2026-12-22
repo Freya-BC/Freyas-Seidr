@@ -7,6 +7,7 @@ import "./state";
 import "./room";
 import "./undress";
 import "./intimateActivities";
+import "./facePosition";
 import "./core/sdk";
 import "./activities";
 import "./draw";
@@ -53,7 +54,7 @@ Seidr.prepareReload = function () {
 		const node = document.getElementById(id);
 		if (node && node.parentNode) node.parentNode.removeChild(node);
 	});
-	["seidr-rm-root", "seidr-fw-root", "seidr-settings-root", "seidr-cmd-ac", "seidr-tour", "seidr-pose-btn", "seidr-pose-panel", "seidr-radial-editor"].forEach(function (id) {
+	["seidr-rm-root", "seidr-fw-root", "seidr-settings-root", "seidr-cmd-ac", "seidr-tour", "seidr-pose-btn", "seidr-pose-invert-btn", "seidr-pose-panel", "seidr-radial-editor"].forEach(function (id) {
 		const node = document.getElementById(id);
 		if (node && node.parentNode) node.parentNode.removeChild(node);
 	});
@@ -133,6 +134,9 @@ function installHooks() {
 	}
 	if (typeof Seidr.installPoses === "function") {
 		try { Seidr.installPoses(); } catch (e) { console.warn("[Seidr] Poses", e); }
+	}
+	if (typeof Seidr.installFacePosition === "function") {
+		try { Seidr.installFacePosition(); } catch (eFace) { console.warn("[Seidr] Face position", eFace); }
 	}
 	if (typeof Seidr.installAnimations === "function") {
 		try { Seidr.installAnimations(); } catch (e) { console.warn("[Seidr] Animations", e); }

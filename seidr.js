@@ -1,4 +1,4 @@
-/* Seidr v2.2.32 — page-context IIFE. Dev gist / Pages / FUSAM sibling. */
+/* Seidr v2.2.38 — page-context IIFE. Dev gist / Pages / FUSAM sibling. */
 (function () {
 	"use strict";
 	if (window.__SeidrPageLoaded) return;
@@ -42,7 +42,7 @@
   window.Seidr = Seidr;
 
   // src/defaults.ts
-  Seidr.VERSION = "2.2.32";
+  Seidr.VERSION = "2.2.38";
   Seidr.FULL_NAME = "Seidr";
   Seidr.PREFIX = "Seidr_";
   Seidr.HIDDEN = "Seidr";
@@ -1114,11 +1114,21 @@
     { id: "LegsClosed", label: "Legs Closed" },
     { id: "Kneel", label: "Kneeling" },
     { id: "KneelingSpread", label: "Kneeling Spread" },
+    { id: "Spread", label: "Spread" },
     { id: "AllFours", label: "All Fours" },
-    { id: "Hogtied", label: "Belly" }
+    { id: "Hogtied", label: "Hogtied" },
+    { id: "Suspension", label: "Suspension" }
   ];
+  var SEIDR_POSE_SUSPEND = "Suspend";
+  var SEIDR_POSE_HOGTIED_SUSPENSION = "HogtiedSuspension";
   function seidrPoseAvailable(C, poseId, opts4) {
     if (!poseId) return false;
+    if (poseId === SEIDR_POSE_HOGTIED_SUSPENSION) {
+      return seidrPoseAvailable(C, "Hogtied", opts4) && seidrPoseAvailable(C, "Suspension", opts4);
+    }
+    if (poseId === SEIDR_POSE_SUSPEND) {
+      return seidrPoseAvailable(C, "Suspension", opts4);
+    }
     if (!C) return true;
     const aided = !!(opts4 && opts4.aided);
     try {
@@ -1140,6 +1150,8 @@
     });
   }
   function seidrPoseLabel(poseId) {
+    if (poseId === SEIDR_POSE_SUSPEND) return "Suspend";
+    if (poseId === SEIDR_POSE_HOGTIED_SUSPENSION) return "Hogtied Suspension";
     for (let i = 0; i < SEIDR_ACTION_POSES.length; i++) {
       if (SEIDR_ACTION_POSES[i].id === poseId) return SEIDR_ACTION_POSES[i].label;
     }
@@ -1753,7 +1765,8 @@
     if (!raw || typeof raw !== "object") return null;
     const d = raw;
     if (d.kind !== "pose") return null;
-    const pose = POSE_IDS.indexOf(String(d.pose || "")) >= 0 ? String(d.pose) : "Kneel";
+    const rawPose = String(d.pose || "");
+    const pose = rawPose === "HogtiedSuspension" || POSE_IDS.indexOf(rawPose) >= 0 ? rawPose : "Kneel";
     return { kind: "pose", pose, wait: clampWait(d.wait) };
   }
   function sanitizeFaceStep(raw) {
@@ -3926,6 +3939,1177 @@
     seidrInstallIntimateHooks();
   };
 
+  // src/chat/actionText.ts
+  var SEIDR_ACTION_CONTENT_KEY = "SEIDR_PLAYER_CUSTOM_DIALOG";
+  var SEIDR_ACTION_MISSING_TAG = 'MISSING TEXT IN "Interface.csv": SEIDR_PLAYER_CUSTOM_DIALOG';
+  function displayName(C) {
+    if (!C) return "?";
+    try {
+      if (typeof CharacterNickname === "function") return CharacterNickname(C);
+    } catch (e) {
+    }
+    return C.Name || String(C.MemberNumber || "?");
+  }
+  function pronounKey(C) {
+    if (!C) return null;
+    try {
+      if (typeof C.GetPronouns === "function") {
+        const k = C.GetPronouns();
+        if (k) return String(k);
+      }
+    } catch (e) {
+    }
+    try {
+      if (typeof InventoryGet === "function") {
+        const item = InventoryGet(C, "Pronouns");
+        const name = item && item.Asset && item.Asset.Name;
+        if (name) return String(name);
+      }
+    } catch (e2) {
+    }
+    return null;
+  }
+  function mapPossessive(key) {
+    if (!key) return null;
+    const raw = String(key).replace(/[\/_\-\s]/g, "");
+    if (/^sheher$/i.test(raw) || /^she$/i.test(raw)) return "her";
+    if (/^hehim$/i.test(raw) || /^he$/i.test(raw)) return "his";
+    if (/^theythem$/i.test(raw) || /^they$/i.test(raw)) return "their";
+    return null;
+  }
+  function mapPronounSelf(key) {
+    if (!key) return null;
+    const raw = String(key).replace(/[\/_\-\s]/g, "");
+    if (/^sheher$/i.test(raw) || /^she$/i.test(raw)) return "herself";
+    if (/^hehim$/i.test(raw) || /^he$/i.test(raw)) return "himself";
+    if (/^theythem$/i.test(raw) || /^they$/i.test(raw)) return "themself";
+    return null;
+  }
+  function possessiveFor(C) {
+    const mapped = mapPossessive(pronounKey(C));
+    if (mapped) return mapped;
+    try {
+      if (typeof CharacterPronoun === "function") {
+        const p = String(CharacterPronoun(C, "Possessive", false) || "").trim().toLowerCase();
+        if (p === "her" || p === "his" || p === "their") return p;
+      }
+    } catch (e) {
+    }
+    return "their";
+  }
+  function pronounSelfFor(C) {
+    const mapped = mapPronounSelf(pronounKey(C));
+    if (mapped) return mapped;
+    const poss = possessiveFor(C);
+    if (poss === "her") return "herself";
+    if (poss === "his") return "himself";
+    return "themself";
+  }
+  function seidrResolveActionText(template, source, target2) {
+    const src = source || null;
+    const tgt = target2 || source || null;
+    let out = String(template || "");
+    if (!out.trim()) return "";
+    const srcName = displayName(src);
+    const tgtName = displayName(tgt);
+    const srcPoss = possessiveFor(src);
+    const tgtPoss = possessiveFor(tgt);
+    const srcSelf = pronounSelfFor(src);
+    out = out.split("TargetPronounPossessive").join(tgtPoss);
+    out = out.split("PronounPossessive").join(srcPoss);
+    out = out.split("PronounSelf").join(srcSelf);
+    out = out.split("TargetCharacter").join(tgtName);
+    out = out.split("SourceCharacter").join(srcName);
+    out = out.split("ActivityAsset").join("");
+    out = out.replace(/\s{2,}/g, " ").trim();
+    if (out.length > SEIDR_ACTION_CHAT_MAX) out = out.slice(0, SEIDR_ACTION_CHAT_MAX);
+    return out;
+  }
+  function seidrPublishActionText(template, source, target2) {
+    const text = seidrResolveActionText(template, source, target2);
+    if (!text) return false;
+    if (typeof ServerSend !== "function") return false;
+    try {
+      ServerSend("ChatRoomChat", {
+        Content: SEIDR_ACTION_CONTENT_KEY,
+        Type: "Action",
+        Dictionary: [{ Tag: SEIDR_ACTION_MISSING_TAG, Text: text }]
+      });
+      return true;
+    } catch (e) {
+      console.warn("[Seidr] publishActionText", e);
+      return false;
+    }
+  }
+
+  // src/commands/poseChat.ts
+  var FALLBACK = {
+    self: "SourceCharacter changes PronounPossessive pose.",
+    other: "SourceCharacter changes TargetCharacter's pose."
+  };
+  var SEIDR_POSE_CHAT = {
+    BaseLower: {
+      self: "SourceCharacter straightens PronounPossessive legs to stand.",
+      other: "SourceCharacter helps TargetCharacter straighten TargetPronounPossessive legs to stand."
+    },
+    LegsClosed: {
+      self: "SourceCharacter presses PronounPossessive thighs together.",
+      other: "SourceCharacter guides TargetCharacter to press TargetPronounPossessive thighs together."
+    },
+    Kneel: {
+      self: "SourceCharacter sinks down onto PronounPossessive knees.",
+      other: "SourceCharacter guides TargetCharacter down onto TargetPronounPossessive knees."
+    },
+    KneelingSpread: {
+      self: "SourceCharacter kneels and spreads PronounPossessive knees apart.",
+      other: "SourceCharacter spreads TargetCharacter's knees while TargetCharacter kneels."
+    },
+    Spread: {
+      self: "SourceCharacter stands and spreads PronounPossessive legs apart.",
+      other: "SourceCharacter spreads TargetCharacter's legs while TargetCharacter stands."
+    },
+    BaseUpper: {
+      self: "SourceCharacter lets PronounPossessive arms hang relaxed at PronounPossessive sides.",
+      other: "SourceCharacter eases TargetCharacter's arms down to hang relaxed."
+    },
+    Yoked: {
+      self: "SourceCharacter folds PronounPossessive arms behind PronounPossessive head.",
+      other: "SourceCharacter folds TargetCharacter's arms behind TargetCharacter's head."
+    },
+    OverTheHead: {
+      self: "SourceCharacter raises PronounPossessive hands high above PronounPossessive head.",
+      other: "SourceCharacter lifts TargetCharacter's hands high above TargetCharacter's head."
+    },
+    BackBoxTie: {
+      self: "SourceCharacter draws PronounPossessive arms back into a box-tie behind PronounSelf.",
+      other: "SourceCharacter draws TargetCharacter's arms back into a box-tie behind TargetCharacter."
+    },
+    BackElbowTouch: {
+      self: "SourceCharacter pulls PronounPossessive elbows together behind PronounPossessive back.",
+      other: "SourceCharacter pulls TargetCharacter's elbows together behind TargetCharacter's back."
+    },
+    BackCuffs: {
+      self: "SourceCharacter cuffs PronounPossessive wrists behind PronounPossessive back.",
+      other: "SourceCharacter cuffs TargetCharacter's wrists behind TargetCharacter's back."
+    },
+    AllFours: {
+      self: "SourceCharacter drops onto all fours.",
+      other: "SourceCharacter puts TargetCharacter down onto all fours."
+    },
+    Hogtied: {
+      self: "SourceCharacter settles onto PronounPossessive belly.",
+      other: "SourceCharacter lays TargetCharacter down onto TargetPronounPossessive belly."
+    },
+    Suspension: {
+      self: "SourceCharacter hangs inverted in suspension.",
+      other: "SourceCharacter suspends TargetCharacter upside down."
+    },
+    Unsuspend: {
+      self: "SourceCharacter comes down from suspension.",
+      other: "SourceCharacter lowers TargetCharacter out of suspension."
+    },
+    HogtiedSuspension: {
+      self: "SourceCharacter hangs inverted on PronounPossessive belly in suspension.",
+      other: "SourceCharacter suspends TargetCharacter upside down on TargetPronounPossessive belly."
+    },
+    HeightRaise: {
+      self: "SourceCharacter raises PronounPossessive height.",
+      other: "SourceCharacter raises TargetCharacter's height."
+    },
+    HeightLower: {
+      self: "SourceCharacter lowers PronounPossessive height.",
+      other: "SourceCharacter lowers TargetCharacter's height."
+    },
+    HeightSet: {
+      self: "SourceCharacter adjusts PronounPossessive height.",
+      other: "SourceCharacter adjusts TargetCharacter's height."
+    },
+    HeightReset: {
+      self: "SourceCharacter returns PronounPossessive height to normal.",
+      other: "SourceCharacter returns TargetCharacter's height to normal."
+    }
+  };
+  function seidrPoseChatTemplate(poseId, side) {
+    const entry = SEIDR_POSE_CHAT[String(poseId || "")];
+    if (entry && entry[side]) return entry[side];
+    return FALLBACK[side];
+  }
+
+  // src/chat/localHtml.ts
+  function escapeHtml(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function seidrChatThemeIsLight() {
+    try {
+      const theme = String(Player?.ChatSettings?.ColorTheme || "");
+      return /^light/i.test(theme);
+    } catch (e) {
+      return false;
+    }
+  }
+  function seidrLocalChatHtml(text) {
+    const light = seidrChatThemeIsLight();
+    const tag = light ? "#8a6a00" : "#d4a017";
+    const body = light ? "#3a3428" : "#f0e6d4";
+    return `<span style="color:${tag};">[Seidr]</span> <span style="color:${body};">${escapeHtml(text)}</span>`;
+  }
+
+  // src/commands/warn.ts
+  function seidrCmdLocal(text, timeoutMs) {
+    if (typeof ChatRoomSendLocal !== "function") return;
+    const ms = typeof timeoutMs === "number" ? timeoutMs : SEIDR_CMD_WARN_MS;
+    try {
+      ChatRoomSendLocal(seidrLocalChatHtml(text), ms);
+    } catch (e) {
+      console.warn("[Seidr Cmd]", text);
+    }
+  }
+  function seidrCmdWarn(text) {
+    seidrCmdLocal(text, SEIDR_CMD_WARN_MS);
+  }
+  function seidrCmdError(text) {
+    seidrCmdLocal(text, SEIDR_CMD_ERROR_MS);
+  }
+
+  // src/poses/apply.ts
+  function seidrCanPoseTarget(actor, acted) {
+    if (!actor || !acted) return false;
+    if (actor === acted) return true;
+    try {
+      if (actor.IsPlayer && actor.IsPlayer() && acted.IsPlayer && acted.IsPlayer()) return true;
+    } catch (e) {
+    }
+    try {
+      if (typeof ServerChatRoomGetAllowItem === "function") {
+        return !!ServerChatRoomGetAllowItem(actor, acted);
+      }
+    } catch (e2) {
+    }
+    return !!acted.AllowItem;
+  }
+  function seidrCurrentPoses(C) {
+    try {
+      if (C && Array.isArray(C.ActivePose)) {
+        return C.ActivePose.filter(function(p) {
+          return typeof p === "string" && p;
+        });
+      }
+    } catch (e) {
+    }
+    const out = [];
+    try {
+      const mapping = C && C.ActivePoseMapping;
+      if (mapping && typeof mapping === "object") {
+        for (const key of Object.keys(mapping)) {
+          const name = mapping[key];
+          if (typeof name === "string" && name) out.push(name);
+        }
+      }
+    } catch (e2) {
+    }
+    return out;
+  }
+  function seidrHasSuspension(C) {
+    if (!C) return false;
+    try {
+      if (typeof C.IsInverted === "function" && C.IsInverted()) return true;
+    } catch (e) {
+    }
+    try {
+      if (C.PoseMapping && C.PoseMapping.BodyAddon === "Suspension") return true;
+    } catch (e2) {
+    }
+    return seidrCurrentPoses(C).indexOf("Suspension") >= 0;
+  }
+  function seidrSuspensionForced(C) {
+    if (!C) return false;
+    try {
+      if (typeof PoseSetByItems === "function" && PoseSetByItems(C, "BodyAddon", "Suspension")) return true;
+    } catch (e) {
+    }
+    return false;
+  }
+  function seidrRefreshPose(C) {
+    try {
+      if (typeof PoseRefresh === "function") PoseRefresh(C);
+      if (typeof CharacterRefresh === "function") CharacterRefresh(C, false);
+    } catch (e) {
+    }
+  }
+  function seidrWriteActivePose(C, poses) {
+    try {
+      C.ActivePose = poses;
+    } catch (e) {
+    }
+    seidrRefreshPose(C);
+  }
+  function seidrPosesWithoutSuspension(C) {
+    return seidrCurrentPoses(C).filter(function(p) {
+      return p !== "Suspension";
+    });
+  }
+  function seidrApplySuspension(C) {
+    if (!C) return;
+    const poses = seidrPosesWithoutSuspension(C);
+    poses.push("Suspension");
+    seidrWriteActivePose(C, poses);
+  }
+  function seidrClearSuspension(C) {
+    if (!C) return;
+    seidrWriteActivePose(C, seidrPosesWithoutSuspension(C));
+  }
+  function seidrCanToggleSuspend(C, opts4) {
+    if (!C) return false;
+    if (seidrHasSuspension(C) && seidrSuspensionForced(C)) return false;
+    return seidrPoseAvailable(C, "Suspension", opts4);
+  }
+  function seidrToggleSuspend(C) {
+    if (!C) return false;
+    if (seidrHasSuspension(C)) {
+      if (seidrSuspensionForced(C)) return false;
+      seidrClearSuspension(C);
+      return !seidrHasSuspension(C);
+    }
+    seidrApplySuspension(C);
+    return seidrHasSuspension(C);
+  }
+  function seidrApplyBodyPose(C, pose) {
+    const keepSuspend = seidrHasSuspension(C);
+    try {
+      if (typeof PoseSetActive === "function") {
+        PoseSetActive(C, pose, false);
+      } else if (typeof CharacterSetActivePose === "function") {
+        CharacterSetActivePose(C, pose);
+      }
+    } catch (e) {
+    }
+    if (keepSuspend) seidrApplySuspension(C);
+  }
+  function seidrApplyClubPose(C, pose) {
+    if (!C || !pose) return;
+    try {
+      if (pose === SEIDR_POSE_HOGTIED_SUSPENSION) {
+        seidrWriteActivePose(C, ["Hogtied", "Suspension"]);
+      } else if (pose === "Suspension") {
+        seidrApplySuspension(C);
+      } else {
+        seidrApplyBodyPose(C, pose);
+      }
+    } catch (e) {
+    }
+    seidrSyncPose(C);
+  }
+  function seidrSyncPose(C) {
+    if (!C) return;
+    try {
+      const own = !!(C.IsPlayer && C.IsPlayer());
+      if (own && typeof ServerSend === "function") {
+        if (typeof ServerPlayerIsInChatRoom === "function" && !ServerPlayerIsInChatRoom()) return;
+        ServerSend("ChatRoomCharacterPoseUpdate", { Pose: C.ActivePose });
+      } else if (typeof ChatRoomCharacterUpdate === "function") {
+        ChatRoomCharacterUpdate(C);
+      }
+    } catch (e2) {
+    }
+  }
+  function seidrIsSelfTarget(target2) {
+    return target2 === Player || typeof target2.MemberNumber === "number" && typeof Player !== "undefined" && Player && target2.MemberNumber === Player.MemberNumber;
+  }
+  function seidrPoseTargetBlocked(target2, self) {
+    if (self) return false;
+    try {
+      if (typeof target2.IsNpc === "function" && target2.IsNpc()) {
+        seidrCmdWarn("Poses only work on players, not NPCs.");
+        return true;
+      }
+    } catch (eNpc) {
+    }
+    if (typeof target2.MemberNumber !== "number") {
+      seidrCmdWarn("Poses only work on players, not NPCs.");
+      return true;
+    }
+    if (!seidrCanPoseTarget(Player, target2)) {
+      seidrCmdError("You cannot change that person's pose right now.");
+      return true;
+    }
+    return false;
+  }
+  function seidrApplyPoseOnOther(target2, pose) {
+    if (!target2 || !pose) return false;
+    const self = seidrIsSelfTarget(target2);
+    if (seidrPoseTargetBlocked(target2, self)) return false;
+    const aided = { aided: !self };
+    if (pose === SEIDR_POSE_SUSPEND) {
+      if (!seidrCanToggleSuspend(target2, aided)) {
+        seidrCmdWarn(
+          self ? "Suspend is not available right now." : "Suspend is not available on that person."
+        );
+        return false;
+      }
+      const wasSuspended = seidrHasSuspension(target2);
+      if (!seidrToggleSuspend(target2)) {
+        seidrCmdWarn(
+          self ? "Suspend is not available right now." : "Suspend is not available on that person."
+        );
+        return false;
+      }
+      seidrSyncPose(target2);
+      seidrPublishActionText(
+        seidrPoseChatTemplate(wasSuspended ? "Unsuspend" : "Suspension", self ? "self" : "other"),
+        Player,
+        target2
+      );
+      return true;
+    }
+    if (!seidrPoseAvailable(target2, pose, aided) && pose !== SEIDR_POSE_HOGTIED_SUSPENSION) {
+      seidrCmdWarn(
+        self ? 'Pose "' + (seidrPoseLabel(pose) || pose) + '" is not available right now.' : 'Pose "' + (seidrPoseLabel(pose) || pose) + '" is not available on that person.'
+      );
+      return false;
+    }
+    if (pose === SEIDR_POSE_HOGTIED_SUSPENSION) {
+      if (!seidrPoseAvailable(target2, "Hogtied", aided) || !seidrPoseAvailable(target2, "Suspension", aided)) {
+        seidrCmdWarn(
+          self ? 'Pose "' + (seidrPoseLabel(pose) || pose) + '" is not available right now.' : 'Pose "' + (seidrPoseLabel(pose) || pose) + '" is not available on that person.'
+        );
+        return false;
+      }
+    }
+    seidrApplyClubPose(target2, pose);
+    seidrPublishActionText(seidrPoseChatTemplate(pose, self ? "self" : "other"), Player, target2);
+    return true;
+  }
+
+  // src/poses/height.ts
+  var seidrHeightByMember = {};
+  var heightHookInstalled = false;
+  function seidrHeightClampPercent(n) {
+    if (!isFinite(n)) return 0;
+    return Math.max(0, Math.min(100, Math.round(n)));
+  }
+  var HEIGHT_MOD_MIN = -700;
+  var HEIGHT_MOD_STAND = 0;
+  var HEIGHT_MOD_MAX = 150;
+  var HEIGHT_PCT_STAND = 50;
+  function seidrHeightModifierFromPercent(percent) {
+    const p = seidrHeightClampPercent(percent);
+    if (p <= HEIGHT_PCT_STAND) {
+      return Math.round(HEIGHT_MOD_MIN + (HEIGHT_MOD_STAND - HEIGHT_MOD_MIN) * p / HEIGHT_PCT_STAND);
+    }
+    return Math.round(HEIGHT_MOD_STAND + (HEIGHT_MOD_MAX - HEIGHT_MOD_STAND) * (p - HEIGHT_PCT_STAND) / HEIGHT_PCT_STAND);
+  }
+  function seidrHeightPercentFromModifier(mod) {
+    if (!isFinite(mod)) return HEIGHT_PCT_STAND;
+    let best = HEIGHT_PCT_STAND;
+    let bestDist = Infinity;
+    for (let p = 0; p <= 100; p++) {
+      const dist = Math.abs(seidrHeightModifierFromPercent(p) - mod);
+      if (dist < bestDist) {
+        best = p;
+        bestDist = dist;
+        if (dist === 0) break;
+      }
+    }
+    return best;
+  }
+  function seidrHeightRestPercent(C) {
+    const standing = HEIGHT_PCT_STAND;
+    if (!C) return standing;
+    try {
+      if (typeof CharacterAppearanceSetHeightModifiers === "function") {
+        CharacterAppearanceSetHeightModifiers(C);
+      }
+      const mod = C.HeightModifier;
+      if (typeof mod === "number" && isFinite(mod)) return seidrHeightPercentFromModifier(mod);
+    } catch (e) {
+    }
+    return standing;
+  }
+  function seidrHeightGet(member) {
+    if (typeof member !== "number") return null;
+    if (!Object.prototype.hasOwnProperty.call(seidrHeightByMember, member)) return null;
+    const v = seidrHeightByMember[member];
+    return typeof v === "number" ? v : null;
+  }
+  function seidrHeightClearAll() {
+    seidrHeightByMember = {};
+  }
+  function seidrHeightClearMember(member) {
+    if (typeof member !== "number") return;
+    delete seidrHeightByMember[member];
+  }
+  function seidrHeightOwnPercent() {
+    if (typeof Player === "undefined" || !Player || typeof Player.MemberNumber !== "number") return null;
+    return seidrHeightGet(Player.MemberNumber);
+  }
+  function seidrHeightOwnWire() {
+    const pct = seidrHeightOwnPercent();
+    return pct == null ? -1 : pct;
+  }
+  function seidrHeightRefreshCharacter(C) {
+    if (!C) return;
+    try {
+      if (typeof CharacterLoadCanvas === "function") CharacterLoadCanvas(C);
+    } catch (e) {
+    }
+  }
+  function seidrHeightSetLocal(member, percent) {
+    if (typeof member !== "number") return;
+    if (percent == null) {
+      delete seidrHeightByMember[member];
+    } else {
+      seidrHeightByMember[member] = seidrHeightClampPercent(percent);
+    }
+    const C = seidrFindChar(member);
+    if (C) seidrHeightRefreshCharacter(C);
+  }
+  function seidrHeightApplyWire(member, wire) {
+    if (typeof member !== "number") return;
+    if (wire === null || wire === void 0) return;
+    if (typeof wire !== "number" || !isFinite(wire)) return;
+    if (wire < 0) {
+      seidrHeightSetLocal(member, null);
+      return;
+    }
+    if (wire > 100) return;
+    seidrHeightSetLocal(member, wire);
+  }
+  function seidrIsSelfTarget2(target2) {
+    return target2 === Player || typeof target2?.MemberNumber === "number" && typeof Player !== "undefined" && Player && target2.MemberNumber === Player.MemberNumber;
+  }
+  function seidrHeightTargetBlocked(target2, self) {
+    if (!target2) return true;
+    if (self) return false;
+    try {
+      if (typeof target2.IsNpc === "function" && target2.IsNpc()) return true;
+    } catch (eNpc) {
+    }
+    if (typeof target2.MemberNumber !== "number") return true;
+    if (!seidrCanPoseTarget(Player, target2)) return true;
+    return false;
+  }
+  function seidrApplyHeightOnOther(target2, percent, silent) {
+    if (!target2 || typeof target2.MemberNumber !== "number") return false;
+    const self = seidrIsSelfTarget2(target2);
+    if (seidrHeightTargetBlocked(target2, self)) return false;
+    const prev = seidrHeightGet(target2.MemberNumber);
+    const next = percent == null ? null : seidrHeightClampPercent(percent);
+    seidrHeightSetLocal(target2.MemberNumber, next);
+    if (self) {
+      if (typeof Seidr.publishHeightHello === "function") {
+        try {
+          Seidr.publishHeightHello();
+        } catch (ePub) {
+        }
+      }
+    } else if (typeof Seidr.requestHeightOn === "function") {
+      try {
+        Seidr.requestHeightOn(target2.MemberNumber, next);
+      } catch (eReq) {
+      }
+    }
+    if (silent) return true;
+    let kind = "HeightSet";
+    if (next == null) kind = "HeightReset";
+    else if (prev == null || next > prev) kind = "HeightRaise";
+    else if (next < prev) kind = "HeightLower";
+    else kind = "HeightSet";
+    seidrPublishActionText(seidrPoseChatTemplate(kind, self ? "self" : "other"), Player, target2);
+    return true;
+  }
+  var FACE_CANVAS_H = 1e3;
+  var FACE_UPPER_OVERFLOW = 700;
+  var SEIDR_FACE_HEAD_Y = 18;
+  var SEIDR_FACE_MOUTH_Y = 106;
+  var SEIDR_FACE_PUSSY_Y = 524;
+  var FACE_MOUTH_FROM_HEAD = 88;
+  function faceHeightRatio(C) {
+    const r = C && typeof C.HeightRatio === "number" && isFinite(C.HeightRatio) ? C.HeightRatio : 1;
+    return r > 0 ? r : 1;
+  }
+  function faceHeightProportion(C) {
+    const p = C && typeof C.HeightRatioProportion === "number" && isFinite(C.HeightRatioProportion) ? C.HeightRatioProportion : 1;
+    return Math.max(0, Math.min(1, p));
+  }
+  function faceNativeModifier(C, fallback) {
+    try {
+      if (typeof CharacterAppearanceSetHeightModifiers === "function") {
+        CharacterAppearanceSetHeightModifiers(C);
+      }
+    } catch (e) {
+    }
+    if (C && typeof C.HeightModifier === "number" && isFinite(C.HeightModifier)) return C.HeightModifier;
+    return fallback;
+  }
+  function faceYOffset(C, heightModifier) {
+    const ratio = faceHeightRatio(C);
+    return 1e3 * (1 - ratio) * faceHeightProportion(C) - heightModifier * ratio;
+  }
+  function faceOverflow() {
+    return typeof CanvasUpperOverflow === "number" && isFinite(CanvasUpperOverflow) ? CanvasUpperOverflow : FACE_UPPER_OVERFLOW;
+  }
+  function faceCanvasScaleY(canvas) {
+    const h = canvas && typeof canvas.height === "number" ? canvas.height : 0;
+    const drawH = typeof CanvasDrawHeight === "number" && CanvasDrawHeight > 0 ? CanvasDrawHeight : 1850;
+    if (h > 0 && drawH > 0) return h / drawH;
+    return 1;
+  }
+  function faceEnsureCanvas(C) {
+    try {
+      if (C && typeof CharacterLoadCanvas === "function") CharacterLoadCanvas(C);
+    } catch (e) {
+    }
+  }
+  function seidrFaceCanvasBounds(C) {
+    faceEnsureCanvas(C);
+    const canvas = C && C.Canvas;
+    if (!canvas || typeof canvas.getContext !== "function") return null;
+    let ctx;
+    try {
+      ctx = canvas.getContext("2d");
+    } catch (e) {
+      return null;
+    }
+    if (!ctx || typeof ctx.getImageData !== "function") return null;
+    const w = canvas.width;
+    const h = canvas.height;
+    if (!(w > 0 && h > 0)) return null;
+    let data;
+    try {
+      data = ctx.getImageData(0, 0, w, h).data;
+    } catch (eImg) {
+      return null;
+    }
+    const scale = faceCanvasScaleY(canvas);
+    const over = faceOverflow() * scale;
+    let top = null;
+    let bot = null;
+    const cx = Math.round(w / 2);
+    let gap = null;
+    for (let y = 0; y < h; y++) {
+      let hit = false;
+      let left = 0;
+      let right = 0;
+      const mid = data[(y * w + cx) * 4 + 3];
+      for (let x = 0; x < w; x += 2) {
+        if (data[(y * w + x) * 4 + 3] > 40) {
+          hit = true;
+          if (x < cx - 8) left++;
+          if (x > cx + 8) right++;
+        }
+      }
+      if (hit) {
+        if (top == null) top = y;
+        bot = y;
+      }
+      if (gap == null && top != null && y > top + 80 * scale && left > 3 && right > 3 && mid < 40) {
+        gap = y;
+      }
+    }
+    if (top == null || bot == null) return null;
+    return {
+      top: (top - over) / scale,
+      bottom: (bot - over) / scale,
+      pussy: gap == null ? null : (gap - over) / scale
+    };
+  }
+  function seidrFaceMarks(actor, target2) {
+    const actorBounds = seidrFaceCanvasBounds(actor);
+    const targetBounds = seidrFaceCanvasBounds(target2);
+    const head = targetBounds ? targetBounds.top : SEIDR_FACE_HEAD_Y;
+    const mouth = targetBounds ? head + FACE_MOUTH_FROM_HEAD : SEIDR_FACE_MOUTH_Y;
+    const pussy = actorBounds && actorBounds.pussy != null ? actorBounds.pussy : SEIDR_FACE_PUSSY_Y;
+    return { head, mouth, pussy };
+  }
+  function faceDestLocal(canvasY, C, heightModifier) {
+    const ratio = faceHeightRatio(C);
+    return canvasY * ratio + faceYOffset(C, heightModifier);
+  }
+  function faceModifierFromYOffset(C, yOff) {
+    const ratio = faceHeightRatio(C);
+    return (1e3 * (1 - ratio) * faceHeightProportion(C) - yOff) / ratio;
+  }
+  function faceClampModifier(mod) {
+    if (!isFinite(mod)) return HEIGHT_MOD_STAND;
+    return Math.max(HEIGHT_MOD_MIN, Math.min(HEIGHT_MOD_MAX, mod));
+  }
+  function seidrFaceLandmarkScreenY(drawY, canvasY, C, heightModifier, inverted) {
+    let local = faceDestLocal(canvasY, C, heightModifier);
+    if (inverted) local = FACE_CANVAS_H - local;
+    return drawY + local;
+  }
+  function faceAppliedModifier(C, fallback) {
+    if (C && typeof C.MemberNumber === "number") {
+      const pct = seidrHeightGet(C.MemberNumber);
+      if (pct != null) return seidrHeightModifierFromPercent(pct);
+    }
+    return faceNativeModifier(C, fallback);
+  }
+  function seidrFaceGroundPercent(target2, cuddleY2, headY) {
+    const head = typeof headY === "number" && isFinite(headY) ? headY : SEIDR_FACE_HEAD_Y;
+    const ratio = faceHeightRatio(target2);
+    const hubY = typeof cuddleY2 === "number" && isFinite(cuddleY2) ? cuddleY2 : -50;
+    const floorDest = hubY + FACE_CANVAS_H - hubY;
+    const yOff = FACE_CANVAS_H - floorDest - head * ratio;
+    const mod = faceClampModifier(faceModifierFromYOffset(target2, yOff));
+    return seidrHeightPercentFromModifier(mod);
+  }
+  function seidrFaceAlignPercent(actor, target2, cuddleY2, marks) {
+    const actorMod = faceNativeModifier(actor, -250);
+    const targetMod = faceAppliedModifier(target2, -575);
+    const hubY = typeof cuddleY2 === "number" && isFinite(cuddleY2) ? cuddleY2 : -50;
+    const use = marks || seidrFaceMarks(actor, target2);
+    const mouthY = seidrFaceLandmarkScreenY(hubY, use.mouth, target2, targetMod, true);
+    const chinY = seidrFaceLandmarkScreenY(hubY, use.head, target2, targetMod, true);
+    const faceH = Math.max(0, chinY - mouthY);
+    const meetY = mouthY - faceH - faceHeightRatio(actor) * 14;
+    let best = seidrHeightPercentFromModifier(actorMod);
+    let bestDist = Infinity;
+    for (let p = 0; p <= 100; p++) {
+      const pussyY = seidrFaceLandmarkScreenY(0, use.pussy, actor, seidrHeightModifierFromPercent(p), false);
+      const dist = Math.abs(pussyY - meetY);
+      if (dist < bestDist) {
+        best = p;
+        bestDist = dist;
+      }
+    }
+    return best;
+  }
+  function seidrFaceScenePercents(actor, target2, cuddleY2) {
+    const marks = seidrFaceMarks(actor, target2);
+    const targetPct = seidrFaceGroundPercent(target2, cuddleY2, marks.head);
+    if (target2 && typeof target2.MemberNumber === "number") {
+      seidrHeightSetLocal(target2.MemberNumber, targetPct);
+    }
+    const actorPct = seidrFaceAlignPercent(actor, target2, cuddleY2, marks);
+    return { target: targetPct, actor: actorPct };
+  }
+  function seidrHeightAcceptSetFrom(senderMember, wire) {
+    if (typeof Player === "undefined" || !Player || typeof Player.MemberNumber !== "number") return false;
+    if (typeof senderMember !== "number") return false;
+    const sender = seidrFindChar(senderMember);
+    if (!sender) return false;
+    if (!seidrCanPoseTarget(sender, Player)) return false;
+    let next = null;
+    if (typeof wire === "number" && isFinite(wire)) {
+      if (wire < 0) next = null;
+      else if (wire > 100) return false;
+      else next = seidrHeightClampPercent(wire);
+    } else {
+      return false;
+    }
+    seidrHeightSetLocal(Player.MemberNumber, next);
+    if (typeof Seidr.publishHeightHello === "function") {
+      try {
+        Seidr.publishHeightHello();
+      } catch (ePub) {
+      }
+    }
+    return true;
+  }
+  function seidrInstallHeight() {
+    if (heightHookInstalled) return;
+    heightHookInstalled = true;
+    Seidr.hookFunction("CharacterAppearanceSetHeightModifiers", 10, function(args, next) {
+      const ret = next(args);
+      try {
+        const C = args && args[0];
+        if (!C || typeof C.MemberNumber !== "number") return ret;
+        const pct = seidrHeightGet(C.MemberNumber);
+        if (pct == null) return ret;
+        C.HeightModifier = seidrHeightModifierFromPercent(pct);
+      } catch (e) {
+      }
+      return ret;
+    });
+  }
+  Seidr.heightGet = seidrHeightGet;
+  Seidr.heightSetLocal = seidrHeightSetLocal;
+  Seidr.heightClearAll = seidrHeightClearAll;
+  Seidr.heightClearMember = seidrHeightClearMember;
+  Seidr.heightOwnWire = seidrHeightOwnWire;
+  Seidr.heightRestPercent = seidrHeightRestPercent;
+  Seidr.applyHeightOnOther = seidrApplyHeightOnOther;
+  Seidr.faceAlignPercent = seidrFaceAlignPercent;
+  Seidr.faceLandmarkScreenY = seidrFaceLandmarkScreenY;
+  Seidr.faceGroundPercent = seidrFaceGroundPercent;
+  Seidr.faceScenePercents = seidrFaceScenePercents;
+  Seidr.faceMarks = seidrFaceMarks;
+
+  // src/facePosition.ts
+  var ZONE = "ItemHead";
+  var NAME_OVER = "Seidr_PositionOverFace";
+  var NAME_UP = "Seidr_GetUpFromFace";
+  var FACE_ACTS = [
+    {
+      name: NAME_OVER,
+      prereq: "Seidr_CanPositionOverFace",
+      label: "Position over the face",
+      zone: ZONE,
+      face: true,
+      chatLines: [
+        "SourceCharacter kneels over TargetCharacter's face, lowering PronounPossessive pussy onto TargetPronounPossessive mouth.",
+        "SourceCharacter spreads PronounPossessive knees over TargetCharacter and settles onto TargetPronounPossessive upturned face.",
+        "SourceCharacter lowers PronounPossessive hips onto TargetCharacter's face, covering TargetPronounPossessive mouth.",
+        "SourceCharacter straddles TargetCharacter's inverted face and presses PronounPossessive pussy to TargetPronounPossessive lips.",
+        "SourceCharacter kneels astride TargetCharacter, pinning TargetPronounPossessive head under PronounPossessive pussy."
+      ]
+    },
+    {
+      name: NAME_UP,
+      prereq: "Seidr_CanGetUpFromFace",
+      label: "Get up from Face",
+      zone: ZONE,
+      face: true,
+      chatLines: [
+        "SourceCharacter lifts off TargetCharacter's face and steps out of the cuddle.",
+        "SourceCharacter rises from TargetCharacter's face, leaving TargetCharacter hogtied on the floor.",
+        "SourceCharacter climbs off TargetCharacter and ends the cuddle.",
+        "SourceCharacter gets up from TargetCharacter's face.",
+        "SourceCharacter pulls away from TargetCharacter's mouth and leaves the hold."
+      ]
+    }
+  ];
+  var BY_NAME2 = {};
+  FACE_ACTS.forEach(function(act2) {
+    BY_NAME2[act2.name] = act2;
+  });
+  var pendingChat = null;
+  var hooksInstalled = false;
+  var faceMouthBefore = {};
+  var FACE_MOUTH_EMOTE = "Ahegao";
+  var FACE_ICON_OVER = '<svg xmlns="http://www.w3.org/2000/svg" width="221" height="221" viewBox="0 0 221 221"><defs><radialGradient id="b"><stop stop-color="#ed8c81" stop-opacity=".65"/><stop offset="1" stop-color="#f59d91" stop-opacity="0"/></radialGradient><linearGradient id="a" x2=".22" y2="1"><stop stop-color="#f8d3c4"/><stop offset=".64" stop-color="#edcec7"/><stop offset="1" stop-color="#efb6a8"/></linearGradient></defs><g stroke="#120e0e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path fill="url(#a)" d="M-8 156c20-11 35-14 52-12 10 1 15 4 24 2s16-9 20-9c6 0 5 10 11 10 5 0 7-4 12-1 5-2 7 0 11 3 7 5 14 4 20 8 11 7 6 21-3 35-4 7 21 12 52 33H-8Z"/><path fill="#cb8973" d="M139 189q-9 11 40 32l-40 1q-20-4-16-15Z" stroke="none"/><path d="M140 190q-12 20-37 34" stroke-width="2.1" fill="none"/><ellipse cx="81" cy="197" rx="33" ry="25" fill="url(#b)" stroke="none"/><path fill="#784637" d="M49 155c-5-2-14 11-8 35q-1-20 9-31 2-3-1-4" stroke="none"/><g transform="rotate(-90 122.5 58.5)" stroke="none"><defs><clipPath id="c"><path d="M-15 3q11-13 29-8-2 9-5 12-11 3-24-4"/></clipPath></defs><g clip-path="url(#c)"><path fill="#fff9f5" d="M-16-10h32v22h-32z"/><ellipse cx="7" rx="6.8" ry="9" fill="#362023"/><ellipse cx="7" cy="1" rx="5.2" ry="6.7" fill="#a65c35"/><ellipse cx="7.5" cy="-1" rx="3.7" ry="6" fill="#26191b"/><circle cx="5" cy="-2" r="2" fill="#fff"/><circle cx="9" cy="4" r="1" fill="#ffcf96"/></g><path fill="#29191c" d="M-18 6q9-16 33-12Q-5-5-18 6m6-5-5-4 8 2m2-1-4-4 8 2"/><path d="M-8 7q8 3 16 0" fill="none" stroke="#804a42" stroke-width="1.1"/></g><path fill="#db8178" d="m104 150 6-3q7-4 11 2-8 9-17 1" stroke="none"/><path d="M111 146q2 7 0 14" fill="none" stroke-width="1.7"/><path d="M92 152q-3-2-5 2" fill="none" stroke="#854f42" stroke-width="1.45"/><path fill="#fff" d="M78 187q6-3 8 0-3 3-8 0" stroke="none"/><path fill="#583d39" stroke-width="2.3" d="M-6 133q29-8 52 12-13-4-26-1 19 15 12 40-1-19-19-26 20 26 2 57 4-13-3-24 4 20-7 37H-6Z"/><path fill="#966050" d="M-2 141q18-7 36 5-17-6-36 2m3 11q16 14 17 31-7-18-17-17" stroke="none"/><path fill="url(#a)" d="M32-5c2 35-33 57-22 97 10 40 49 54 89 37q50-18 126-27V41q-62-10-95-1-15-22-12-46"/><path fill="#c28565" d="M12 93q18 52 87 34 56-20 125-27v-7q-67 5-125 28T12 93" stroke="none"/><ellipse cx="50" cy="84" rx="34" ry="33" fill="url(#b)" stroke="none"/><path fill="#fff" d="M23 76q-2-15 13-25-8 10-8 21-3 7-5 4" stroke="none"/><circle fill="#fff" cx="26" cy="83" r="2" stroke="none"/><ellipse cx="128" cy="83" rx="44" ry="32" fill="url(#b)" stroke="none"/><path fill="#fff" d="M112 68q16-20 52-17-25 3-52 17" stroke="none"/><ellipse fill="#fff" cx="105" cy="74" rx="3" ry="2" stroke="none"/><path fill="#fff" stroke-width="4" d="M176 120h20v31h15l-25 29-25-29h15Z"/></g></svg>';
+  var FACE_ICON_UP = '<svg xmlns="http://www.w3.org/2000/svg" width="221" height="221" viewBox="0 0 221 221"><title>Get Off Face</title><defs><radialGradient id="b"><stop stop-color="#ed8c81" stop-opacity=".65"/><stop offset="1" stop-color="#f59d91" stop-opacity="0"/></radialGradient><linearGradient id="a" x2=".22" y2="1"><stop stop-color="#f8d3c4"/><stop offset=".64" stop-color="#edcec7"/><stop offset="1" stop-color="#efb6a8"/></linearGradient></defs><g stroke="#120e0e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path fill="url(#a)" d="M-8 156c20-11 35-14 52-12 10 1 15 4 24 2s16-9 20-9c6 0 5 10 11 10 5 0 7-4 12-1 5-2 7 0 11 3 7 5 14 4 20 8 11 7 6 21-3 35-4 7 21 12 52 33H-8Z"/><path fill="#cb8973" d="M139 189q-9 11 40 32l-40 1q-20-4-16-15Z" stroke="none"/><path d="M140 190q-12 20-37 34" stroke-width="2.1" fill="none"/><ellipse cx="81" cy="197" rx="33" ry="25" fill="url(#b)" stroke="none"/><path fill="#784637" d="M49 155c-5-2-14 11-8 35q-1-20 9-31 2-3-1-4" stroke="none"/><g transform="rotate(-90 122.5 58.5)" stroke="none"><defs><clipPath id="c"><path d="M-15 3q11-13 29-8-2 9-5 12-11 3-24-4"/></clipPath></defs><g clip-path="url(#c)"><path fill="#fff9f5" d="M-16-10h32v22h-32z"/><ellipse cx="7" rx="6.8" ry="9" fill="#362023"/><ellipse cx="7" cy="1" rx="5.2" ry="6.7" fill="#a65c35"/><ellipse cx="7.5" cy="-1" rx="3.7" ry="6" fill="#26191b"/><circle cx="5" cy="-2" r="2" fill="#fff"/><circle cx="9" cy="4" r="1" fill="#ffcf96"/></g><path fill="#29191c" d="M-18 6q9-16 33-12Q-5-5-18 6m6-5-5-4 8 2m2-1-4-4 8 2"/><path d="M-8 7q8 3 16 0" fill="none" stroke="#804a42" stroke-width="1.1"/></g><path fill="#db8178" d="m104 150 6-3q7-4 11 2-8 9-17 1" stroke="none"/><path d="M111 146q2 7 0 14" fill="none" stroke-width="1.7"/><path d="M92 152q-3-2-5 2" fill="none" stroke="#854f42" stroke-width="1.45"/><path fill="#fff" d="M78 187q6-3 8 0-3 3-8 0" stroke="none"/><path fill="#583d39" stroke-width="2.3" d="M-6 133q29-8 52 12-13-4-26-1 19 15 12 40-1-19-19-26 20 26 2 57 4-13-3-24 4 20-7 37H-6Z"/><path fill="#966050" d="M-2 141q18-7 36 5-17-6-36 2m3 11q16 14 17 31-7-18-17-17" stroke="none"/><g transform="translate(0 -39)"><path fill="url(#a)" d="M32-5c2 35-33 57-22 97 10 40 49 54 89 37q50-18 126-27V41q-62-10-95-1-15-22-12-46"/><path fill="#c28565" d="M12 93q18 52 87 34 56-20 125-27v-7q-67 5-125 28T12 93" stroke="none"/><ellipse cx="50" cy="84" rx="34" ry="33" fill="url(#b)" stroke="none"/><path fill="#fff" d="M23 76q-2-15 13-25-8 10-8 21-3 7-5 4" stroke="none"/><circle fill="#fff" cx="26" cy="83" r="2" stroke="none"/><ellipse cx="128" cy="83" rx="44" ry="32" fill="url(#b)" stroke="none"/><path fill="#fff" d="M112 68q16-20 52-17-25 3-52 17" stroke="none"/><ellipse fill="#fff" cx="105" cy="74" rx="3" ry="2" stroke="none"/></g><path fill="#fff" stroke-width="4" d="M176 180h20v-31h15l-25-29-25 29h15Z"/></g></svg>';
+  function faceButtonImage(name) {
+    if (name === NAME_OVER) return "data:image/svg+xml," + encodeURIComponent(FACE_ICON_OVER);
+    if (name === NAME_UP) return "data:image/svg+xml," + encodeURIComponent(FACE_ICON_UP);
+    return "";
+  }
+  function pickChat(act2) {
+    const lines = act2.chatLines.filter(Boolean);
+    if (!lines.length) return "";
+    return lines[Math.floor(Math.random() * lines.length)];
+  }
+  function defaultChat(act2) {
+    return act2.chatLines && act2.chatLines[0] || "";
+  }
+  function writeLabels(cache2) {
+    if (!cache2 || !cache2.cache) return;
+    FACE_ACTS.forEach(function(act2) {
+      const chat = defaultChat(act2);
+      cache2.cache["Activity" + act2.name] = act2.label;
+      cache2.cache["Label-ChatOther-" + ZONE + "-" + act2.name] = act2.label;
+      cache2.cache["Label-ChatSelf-" + ZONE + "-" + act2.name] = act2.label;
+      cache2.cache["ChatOther-" + ZONE + "-" + act2.name] = chat;
+      cache2.cache["ChatSelf-" + ZONE + "-" + act2.name] = chat;
+    });
+  }
+  function prepareChat(act2) {
+    if (!act2 || !act2.name) return;
+    const text = pickChat(act2);
+    pendingChat = { name: act2.name, text };
+    if (typeof ActivityDictionaryLoad === "function" && text) {
+      try {
+        const cache2 = ActivityDictionaryLoad();
+        if (cache2 && cache2.cache) {
+          cache2.cache["ChatOther-" + ZONE + "-" + act2.name] = text;
+          cache2.cache["ChatSelf-" + ZONE + "-" + act2.name] = text;
+        }
+      } catch (e) {
+      }
+    }
+  }
+  function consumePending(activityName) {
+    if (!pendingChat || pendingChat.name !== activityName) return "";
+    const text = pendingChat.text || "";
+    pendingChat = null;
+    return text;
+  }
+  function peerOk(member) {
+    return !!(Seidr.peerHas && Seidr.peerHas(member));
+  }
+  function mapFormOk(hubChar, satChar) {
+    if (typeof Seidr.mapSeatFormOk !== "function") return true;
+    if (typeof Seidr.mapIsMapRoom === "function" && !Seidr.mapIsMapRoom()) return true;
+    const hubPos = hubChar && hubChar.MapData && hubChar.MapData.Pos ? { X: hubChar.MapData.Pos.X, Y: hubChar.MapData.Pos.Y } : null;
+    const satPos = satChar && satChar.MapData && satChar.MapData.Pos ? { X: satChar.MapData.Pos.X, Y: satChar.MapData.Pos.Y } : null;
+    return !!Seidr.mapSeatFormOk(hubPos, satPos, "cuddle");
+  }
+  function mapFormHides() {
+    return typeof Seidr.mapFormHidesActivity === "function" && !!Seidr.mapFormHidesActivity();
+  }
+  function actorHasVagina(C) {
+    if (!C) return false;
+    try {
+      if (typeof C.HasVagina === "function") return !!C.HasVagina();
+    } catch (e) {
+    }
+    return false;
+  }
+  function mouthUsable(C) {
+    if (!C) return false;
+    try {
+      if (typeof C.IsMouthBlocked === "function" && C.IsMouthBlocked()) return false;
+    } catch (e) {
+    }
+    return true;
+  }
+  function canPositionOverFace(acting, acted) {
+    if (!acting || !acted) return false;
+    if (typeof acting.MemberNumber !== "number" || typeof acted.MemberNumber !== "number") return false;
+    if (acting.MemberNumber === acted.MemberNumber) return false;
+    if (!peerOk(acted.MemberNumber)) return false;
+    if (!seidrAllowAct(acting, acted)) return false;
+    if (!seidrCanPoseTarget(acting, acted)) return false;
+    if (seidrInEcho(acting) || seidrInEcho(acted)) return false;
+    if (!actorHasVagina(acting) || !mouthUsable(acted)) return false;
+    if (!seidrPoseAvailable(acting, "KneelingSpread", { aided: false })) return false;
+    if (!seidrPoseAvailable(acted, "Hogtied", { aided: true })) return false;
+    if (!seidrPoseAvailable(acted, "Suspension", { aided: true })) return false;
+    if (mapFormHides() && !mapFormOk(acted, acting)) return false;
+    return SeidrState.canJoin(Seidr.getHubs(), acting.MemberNumber, acted.MemberNumber, "cuddle");
+  }
+  function poseListHas(C, pose) {
+    if (!C || !pose) return false;
+    try {
+      if (Array.isArray(C.ActivePose) && C.ActivePose.indexOf(pose) >= 0) return true;
+    } catch (e) {
+    }
+    try {
+      if (Array.isArray(C.Pose) && C.Pose.indexOf(pose) >= 0) return true;
+    } catch (e2) {
+    }
+    try {
+      const mapping = C.ActivePoseMapping;
+      if (mapping && typeof mapping === "object") {
+        for (const key of Object.keys(mapping)) {
+          if (mapping[key] === pose) return true;
+        }
+      }
+    } catch (e3) {
+    }
+    return false;
+  }
+  function targetHogtiedSuspended(C) {
+    return poseListHas(C, "Hogtied") && seidrHasSuspension(C);
+  }
+  function canGetUpFromFace(acting, acted) {
+    if (!acting || !acted) return false;
+    if (typeof acting.MemberNumber !== "number" || typeof acted.MemberNumber !== "number") return false;
+    if (acting.MemberNumber === acted.MemberNumber) return false;
+    if (!peerOk(acted.MemberNumber)) return false;
+    if (seidrInEcho(acting) || seidrInEcho(acted)) return false;
+    if (!targetHogtiedSuspended(acted)) return false;
+    const cluster = SeidrState.clusterOf(Seidr.getHubs(), acting.MemberNumber);
+    return !!(cluster && cluster.hub === acted.MemberNumber && cluster.cuddle === acting.MemberNumber);
+  }
+  function cuddleY() {
+    try {
+      if (typeof Seidr.mapIsMapRoom === "function" && Seidr.mapIsMapRoom()) {
+        const map2 = Seidr.mapDrawOffsets && Seidr.mapDrawOffsets.cuddle;
+        if (map2 && typeof map2.y === "number" && isFinite(map2.y)) return map2.y;
+        return -250;
+      }
+    } catch (e) {
+    }
+    const o = Seidr.drawOffsets && Seidr.drawOffsets.cuddle;
+    if (o && typeof o.y === "number" && isFinite(o.y)) return o.y;
+    return -50;
+  }
+  function publishHubs(before, next, actor, target2) {
+    Seidr.setHubs(next);
+    if (typeof Seidr.publishChanged === "function") {
+      try {
+        Seidr.publishChanged(before, next, actor, target2);
+      } catch (e) {
+      }
+    }
+    if (typeof Seidr.badgeActivityButtons === "function") {
+      try {
+        Seidr.badgeActivityButtons();
+      } catch (e2) {
+      }
+    }
+  }
+  function applyJoinCuddle(actorN, targetN) {
+    const before = Seidr.getHubs();
+    const next = SeidrState.applySlot(before, targetN, "cuddle", actorN);
+    publishHubs(before, next, actorN, targetN);
+  }
+  function applyLeaveCuddle(actorN, targetN) {
+    const before = Seidr.getHubs();
+    const next = SeidrState.removeRelation(before, actorN, targetN);
+    publishHubs(before, next, actorN, targetN);
+  }
+  function refreshChar(C) {
+    try {
+      if (typeof CharacterRefresh === "function") CharacterRefresh(C, false);
+    } catch (e) {
+    }
+  }
+  function applyOverFace(actor, target2, asActor) {
+    if (!actor || !target2) return;
+    if (typeof actor.MemberNumber !== "number" || typeof target2.MemberNumber !== "number") return;
+    applyJoinCuddle(actor.MemberNumber, target2.MemberNumber);
+    if (asActor) {
+      seidrApplyClubPose(actor, "KneelingSpread");
+      seidrApplyClubPose(target2, SEIDR_POSE_HOGTIED_SUSPENSION);
+      applyTargetMouthEmote(target2);
+      refreshChar(actor);
+      refreshChar(target2);
+      try {
+        if (typeof CharacterLoadCanvas === "function") {
+          CharacterLoadCanvas(actor);
+          CharacterLoadCanvas(target2);
+        }
+      } catch (eCanvas) {
+      }
+      seidrHeightSetLocal(actor.MemberNumber, null);
+      seidrHeightSetLocal(target2.MemberNumber, null);
+      const scene = seidrFaceScenePercents(actor, target2, cuddleY());
+      seidrApplyHeightOnOther(target2, scene.target, true);
+      seidrApplyHeightOnOther(actor, scene.actor, true);
+    } else if (typeof Player !== "undefined" && Player && Player.MemberNumber === target2.MemberNumber) {
+      seidrApplyClubPose(target2, SEIDR_POSE_HOGTIED_SUSPENSION);
+      applyTargetMouthEmote(target2);
+    }
+  }
+  function mouthExpression(C) {
+    try {
+      if (typeof InventoryGet !== "function") return null;
+      const item = InventoryGet(C, "Mouth");
+      const expr = item && item.Property && item.Property.Expression;
+      return typeof expr === "string" && expr ? expr : null;
+    } catch (e) {
+      return null;
+    }
+  }
+  function setMouthExpression(C, expression) {
+    if (!C || typeof CharacterSetFacialExpression !== "function") return;
+    try {
+      CharacterSetFacialExpression(C, "Mouth", expression, null);
+    } catch (e) {
+    }
+  }
+  function applyTargetMouthEmote(target2) {
+    if (!target2 || typeof target2.MemberNumber !== "number") return;
+    if (!Object.prototype.hasOwnProperty.call(faceMouthBefore, target2.MemberNumber)) {
+      faceMouthBefore[target2.MemberNumber] = mouthExpression(target2);
+    }
+    setMouthExpression(target2, FACE_MOUTH_EMOTE);
+  }
+  function restoreTargetMouth(target2) {
+    if (!target2 || typeof target2.MemberNumber !== "number") return;
+    if (!Object.prototype.hasOwnProperty.call(faceMouthBefore, target2.MemberNumber)) return;
+    const prev = faceMouthBefore[target2.MemberNumber];
+    delete faceMouthBefore[target2.MemberNumber];
+    setMouthExpression(target2, prev);
+  }
+  function clearTargetSuspension(target2) {
+    if (!target2) return;
+    seidrClearSuspension(target2);
+    seidrSyncPose(target2);
+    refreshChar(target2);
+  }
+  function applyGetUp(actor, target2, asActor) {
+    if (!actor || !target2) return;
+    if (typeof actor.MemberNumber !== "number" || typeof target2.MemberNumber !== "number") return;
+    applyLeaveCuddle(actor.MemberNumber, target2.MemberNumber);
+    if (asActor) {
+      clearTargetSuspension(target2);
+      restoreTargetMouth(target2);
+      seidrApplyHeightOnOther(actor, null, true);
+      seidrApplyHeightOnOther(target2, null, true);
+    } else if (typeof Player !== "undefined" && Player && Player.MemberNumber === target2.MemberNumber) {
+      clearTargetSuspension(target2);
+      restoreTargetMouth(target2);
+    }
+  }
+  function onActivity(source, target2, name) {
+    const act2 = BY_NAME2[name];
+    if (!act2) return;
+    if (typeof Player === "undefined" || !Player) return;
+    const actor = source === Player.MemberNumber ? Player : null;
+    const acted = target2 === Player.MemberNumber ? Player : null;
+    if (source === Player.MemberNumber) return;
+    const actorChar = actor || (typeof ChatRoomCharacter !== "undefined" ? ChatRoomCharacter.filter(function(c) {
+      return c && c.MemberNumber === source;
+    })[0] : null);
+    const targetChar = acted || (typeof ChatRoomCharacter !== "undefined" ? ChatRoomCharacter.filter(function(c) {
+      return c && c.MemberNumber === target2;
+    })[0] : null);
+    if (name === NAME_OVER) applyOverFace(actorChar, targetChar, false);
+    else if (name === NAME_UP) applyGetUp(actorChar, targetChar, false);
+  }
+  function installHooks() {
+    if (hooksInstalled) return;
+    hooksInstalled = true;
+    Seidr.hookFunction("ActivityCheckPrerequisite", 106, function(args, next) {
+      const name = args[0];
+      try {
+        if (name === "Seidr_CanPositionOverFace") return canPositionOverFace(args[1], args[2]);
+        if (name === "Seidr_CanGetUpFromFace") return canGetUpFromFace(args[1], args[2]);
+      } catch (e) {
+        return false;
+      }
+      return next(args);
+    });
+    Seidr.hookFunction("ActivityRun", 4, function(args, next) {
+      const actor = args[0];
+      const acted = args[1];
+      const itemActivity = args[3];
+      const actName = itemActivity && itemActivity.Activity && itemActivity.Activity.Name;
+      const act2 = typeof actName === "string" ? BY_NAME2[actName] : null;
+      if (act2 && actor && typeof actor.IsPlayer === "function" && actor.IsPlayer()) {
+        try {
+          prepareChat(act2);
+        } catch (ePrep) {
+        }
+      }
+      if (act2 && act2.name === NAME_OVER && actor && acted) {
+        try {
+          if (typeof Seidr.mapIsMapRoom === "function" && Seidr.mapIsMapRoom() && !mapFormOk(acted, actor)) {
+            seidrCmdWarn("Position over the face not possible \u2014 Map conditions not met");
+            return;
+          }
+        } catch (eMap) {
+        }
+      }
+      const result = next(args);
+      try {
+        if (!act2 || !actor || !acted) return result;
+        if (typeof actor.IsPlayer !== "function" || !actor.IsPlayer()) return result;
+        if (act2.name === NAME_OVER) applyOverFace(actor, acted, true);
+        else if (act2.name === NAME_UP) applyGetUp(actor, acted, true);
+      } catch (e) {
+        console.warn("[Seidr] face position", e);
+      }
+      return result;
+    });
+  }
+  Seidr.facePositionActivities = function() {
+    return FACE_ACTS.slice();
+  };
+  Seidr.facePositionByName = function(name) {
+    return name && BY_NAME2[name] || null;
+  };
+  Seidr.facePositionWriteLabels = writeLabels;
+  Seidr.facePositionPrepareChat = prepareChat;
+  Seidr.facePositionConsumePending = consumePending;
+  Seidr.facePositionDefaultChat = function(act2) {
+    return defaultChat(act2 || FACE_ACTS[0]);
+  };
+  Seidr.facePositionButtonImage = faceButtonImage;
+  Seidr.facePositionOnActivity = onActivity;
+  Seidr.facePositionCheckPrereq = function(name, acting, acted) {
+    if (name === "Seidr_CanPositionOverFace") return canPositionOverFace(acting, acted);
+    if (name === "Seidr_CanGetUpFromFace") return canGetUpFromFace(acting, acted);
+    return null;
+  };
+  Seidr.installFacePosition = function() {
+    installHooks();
+  };
+
   // src/core/sdk.ts
   Seidr.resolveGlobalPath = function(name) {
     if (!name || typeof name !== "string") return void 0;
@@ -4027,42 +5211,6 @@
     if (ok) Seidr._hookState[stateKey || name] = true;
     return ok;
   };
-
-  // src/chat/localHtml.ts
-  function escapeHtml(s) {
-    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  }
-  function seidrChatThemeIsLight() {
-    try {
-      const theme = String(Player?.ChatSettings?.ColorTheme || "");
-      return /^light/i.test(theme);
-    } catch (e) {
-      return false;
-    }
-  }
-  function seidrLocalChatHtml(text) {
-    const light = seidrChatThemeIsLight();
-    const tag = light ? "#8a6a00" : "#d4a017";
-    const body = light ? "#3a3428" : "#f0e6d4";
-    return `<span style="color:${tag};">[Seidr]</span> <span style="color:${body};">${escapeHtml(text)}</span>`;
-  }
-
-  // src/commands/warn.ts
-  function seidrCmdLocal(text, timeoutMs) {
-    if (typeof ChatRoomSendLocal !== "function") return;
-    const ms = typeof timeoutMs === "number" ? timeoutMs : SEIDR_CMD_WARN_MS;
-    try {
-      ChatRoomSendLocal(seidrLocalChatHtml(text), ms);
-    } catch (e) {
-      console.warn("[Seidr Cmd]", text);
-    }
-  }
-  function seidrCmdWarn(text) {
-    seidrCmdLocal(text, SEIDR_CMD_WARN_MS);
-  }
-  function seidrCmdError(text) {
-    seidrCmdLocal(text, SEIDR_CMD_ERROR_MS);
-  }
 
   // src/activities.ts
   var SEIDR_HOLD_ACTIVITIES = [
@@ -4182,6 +5330,18 @@
       SEIDR_ACTIVITIES.push(act2);
     });
   }
+  function seidrMergeFaceActivities() {
+    if (typeof Seidr.facePositionActivities !== "function") return;
+    var seen = {};
+    SEIDR_ACTIVITIES.forEach(function(act2) {
+      if (act2 && act2.name) seen[act2.name] = true;
+    });
+    Seidr.facePositionActivities().forEach(function(act2) {
+      if (!act2 || !act2.name || seen[act2.name]) return;
+      seen[act2.name] = true;
+      SEIDR_ACTIVITIES.push(act2);
+    });
+  }
   function seidrSvg(body) {
     var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">' + body + "</svg>";
     return "data:image/svg+xml," + encodeURIComponent(svg);
@@ -4255,6 +5415,7 @@
     SEIDR_ACTIVITIES.forEach(function(act2) {
       if (act2.undress) return;
       if (act2.intimate) return;
+      if (act2.face) return;
       cache2.cache["Activity" + act2.name] = act2.label;
       seidrActZones(act2).forEach(function(group) {
         cache2.cache["Label-ChatOther-" + group + "-" + act2.name] = act2.label;
@@ -4269,6 +5430,9 @@
     }
     if (typeof Seidr.intimateWriteLabels === "function") {
       Seidr.intimateWriteLabels(cache2);
+    }
+    if (typeof Seidr.facePositionWriteLabels === "function") {
+      Seidr.facePositionWriteLabels(cache2);
     }
   }
   function seidrBindActivity(act2) {
@@ -4309,6 +5473,7 @@
     if (typeof ActivityFemale3DCG === "undefined" || !Array.isArray(ActivityFemale3DCG)) return;
     seidrMergeUndressActivities();
     seidrMergeIntimateActivities();
+    seidrMergeFaceActivities();
     SEIDR_ACTIVITIES.forEach(function(act2) {
       var existing = null;
       for (var i = 0; i < ActivityFemale3DCG.length; i++) {
@@ -4415,7 +5580,7 @@
   function seidrApplyNamed(hubs, source, target2, name) {
     var act2 = seidrActivityByName(name);
     if (!act2 || typeof source !== "number" || typeof target2 !== "number") return hubs;
-    if (act2.undress || act2.intimate) return hubs;
+    if (act2.undress || act2.intimate || act2.face) return hubs;
     if (act2.joinSlot) return SeidrState.applySlot(hubs, target2, act2.joinSlot, source);
     if (act2.slot) return SeidrState.applySlot(hubs, source, act2.slot, target2);
     if (act2.removeSlot) return SeidrState.clearSlot(hubs, source, act2.removeSlot);
@@ -4462,6 +5627,13 @@
     }
     if (act2.intimate && typeof Seidr.intimateDefaultChat === "function") {
       return Seidr.intimateDefaultChat(act2);
+    }
+    if (act2.face && typeof Seidr.facePositionConsumePending === "function") {
+      var facePending = Seidr.facePositionConsumePending(act2.name);
+      if (facePending) return facePending;
+    }
+    if (act2.face && typeof Seidr.facePositionDefaultChat === "function") {
+      return Seidr.facePositionDefaultChat(act2);
     }
     if (match[1] === "ChatSelf") return act2.chatSelf || act2.chat;
     return act2.chat;
@@ -4516,7 +5688,7 @@
       button2.classList.remove("seidr-slot-active");
       button2.removeAttribute("data-seidr-state");
       var act2 = seidrActivityByName(name);
-      if (!act2 || act2.undress || act2.intimate) continue;
+      if (!act2 || act2.undress || act2.intimate || act2.face) continue;
       var letter = "";
       var tip = "";
       var active = false;
@@ -4607,6 +5779,9 @@
             }
           }
         }
+        if (!image && typeof Seidr.facePositionButtonImage === "function") {
+          image = Seidr.facePositionButtonImage(actName) || "";
+        }
         if (!image) image = seidrButtonImage(actName);
         args[4] = Object.assign({}, args[4] || {}, { image });
       }
@@ -4687,6 +5862,15 @@
           console.warn("[Seidr] intimate prep", eIntPrep);
         }
       }
+      if (act2 && act2.face && actor && typeof actor.IsPlayer === "function" && actor.IsPlayer()) {
+        try {
+          if (typeof Seidr.facePositionPrepareChat === "function") {
+            Seidr.facePositionPrepareChat(act2);
+          }
+        } catch (eFacePrep) {
+          console.warn("[Seidr] face prep", eFacePrep);
+        }
+      }
       if (act2 && act2.undress && actor && typeof actor.IsPlayer === "function" && actor.IsPlayer()) {
         try {
           if (typeof Seidr.undressPrepareChat === "function") {
@@ -4742,6 +5926,7 @@
   Seidr.installActivities = function() {
     seidrMergeUndressActivities();
     seidrMergeIntimateActivities();
+    seidrMergeFaceActivities();
     seidrRegisterActivities();
     seidrEnsureLabels();
     seidrInstallActivityHooks();
@@ -6347,239 +7532,6 @@
     });
   }
   Seidr.installArousalBars = seidrInstallArousalBars;
-
-  // src/chat/actionText.ts
-  var SEIDR_ACTION_CONTENT_KEY = "SEIDR_PLAYER_CUSTOM_DIALOG";
-  var SEIDR_ACTION_MISSING_TAG = 'MISSING TEXT IN "Interface.csv": SEIDR_PLAYER_CUSTOM_DIALOG';
-  function displayName(C) {
-    if (!C) return "?";
-    try {
-      if (typeof CharacterNickname === "function") return CharacterNickname(C);
-    } catch (e) {
-    }
-    return C.Name || String(C.MemberNumber || "?");
-  }
-  function pronounKey(C) {
-    if (!C) return null;
-    try {
-      if (typeof C.GetPronouns === "function") {
-        const k = C.GetPronouns();
-        if (k) return String(k);
-      }
-    } catch (e) {
-    }
-    try {
-      if (typeof InventoryGet === "function") {
-        const item = InventoryGet(C, "Pronouns");
-        const name = item && item.Asset && item.Asset.Name;
-        if (name) return String(name);
-      }
-    } catch (e2) {
-    }
-    return null;
-  }
-  function mapPossessive(key) {
-    if (!key) return null;
-    const raw = String(key).replace(/[\/_\-\s]/g, "");
-    if (/^sheher$/i.test(raw) || /^she$/i.test(raw)) return "her";
-    if (/^hehim$/i.test(raw) || /^he$/i.test(raw)) return "his";
-    if (/^theythem$/i.test(raw) || /^they$/i.test(raw)) return "their";
-    return null;
-  }
-  function mapPronounSelf(key) {
-    if (!key) return null;
-    const raw = String(key).replace(/[\/_\-\s]/g, "");
-    if (/^sheher$/i.test(raw) || /^she$/i.test(raw)) return "herself";
-    if (/^hehim$/i.test(raw) || /^he$/i.test(raw)) return "himself";
-    if (/^theythem$/i.test(raw) || /^they$/i.test(raw)) return "themself";
-    return null;
-  }
-  function possessiveFor(C) {
-    const mapped = mapPossessive(pronounKey(C));
-    if (mapped) return mapped;
-    try {
-      if (typeof CharacterPronoun === "function") {
-        const p = String(CharacterPronoun(C, "Possessive", false) || "").trim().toLowerCase();
-        if (p === "her" || p === "his" || p === "their") return p;
-      }
-    } catch (e) {
-    }
-    return "their";
-  }
-  function pronounSelfFor(C) {
-    const mapped = mapPronounSelf(pronounKey(C));
-    if (mapped) return mapped;
-    const poss = possessiveFor(C);
-    if (poss === "her") return "herself";
-    if (poss === "his") return "himself";
-    return "themself";
-  }
-  function seidrResolveActionText(template, source, target2) {
-    const src = source || null;
-    const tgt = target2 || source || null;
-    let out = String(template || "");
-    if (!out.trim()) return "";
-    const srcName = displayName(src);
-    const tgtName = displayName(tgt);
-    const srcPoss = possessiveFor(src);
-    const tgtPoss = possessiveFor(tgt);
-    const srcSelf = pronounSelfFor(src);
-    out = out.split("TargetPronounPossessive").join(tgtPoss);
-    out = out.split("PronounPossessive").join(srcPoss);
-    out = out.split("PronounSelf").join(srcSelf);
-    out = out.split("TargetCharacter").join(tgtName);
-    out = out.split("SourceCharacter").join(srcName);
-    out = out.split("ActivityAsset").join("");
-    out = out.replace(/\s{2,}/g, " ").trim();
-    if (out.length > SEIDR_ACTION_CHAT_MAX) out = out.slice(0, SEIDR_ACTION_CHAT_MAX);
-    return out;
-  }
-  function seidrPublishActionText(template, source, target2) {
-    const text = seidrResolveActionText(template, source, target2);
-    if (!text) return false;
-    if (typeof ServerSend !== "function") return false;
-    try {
-      ServerSend("ChatRoomChat", {
-        Content: SEIDR_ACTION_CONTENT_KEY,
-        Type: "Action",
-        Dictionary: [{ Tag: SEIDR_ACTION_MISSING_TAG, Text: text }]
-      });
-      return true;
-    } catch (e) {
-      console.warn("[Seidr] publishActionText", e);
-      return false;
-    }
-  }
-
-  // src/commands/poseChat.ts
-  var FALLBACK = {
-    self: "SourceCharacter changes PronounPossessive pose.",
-    other: "SourceCharacter changes TargetCharacter's pose."
-  };
-  var SEIDR_POSE_CHAT = {
-    BaseLower: {
-      self: "SourceCharacter straightens PronounPossessive legs to stand.",
-      other: "SourceCharacter helps TargetCharacter straighten TargetPronounPossessive legs to stand."
-    },
-    LegsClosed: {
-      self: "SourceCharacter presses PronounPossessive thighs together.",
-      other: "SourceCharacter guides TargetCharacter to press TargetPronounPossessive thighs together."
-    },
-    Kneel: {
-      self: "SourceCharacter sinks down onto PronounPossessive knees.",
-      other: "SourceCharacter guides TargetCharacter down onto TargetPronounPossessive knees."
-    },
-    KneelingSpread: {
-      self: "SourceCharacter kneels and spreads PronounPossessive knees apart.",
-      other: "SourceCharacter spreads TargetCharacter's knees while TargetCharacter kneels."
-    },
-    BaseUpper: {
-      self: "SourceCharacter lets PronounPossessive arms hang relaxed at PronounPossessive sides.",
-      other: "SourceCharacter eases TargetCharacter's arms down to hang relaxed."
-    },
-    Yoked: {
-      self: "SourceCharacter folds PronounPossessive arms behind PronounPossessive head.",
-      other: "SourceCharacter folds TargetCharacter's arms behind TargetCharacter's head."
-    },
-    OverTheHead: {
-      self: "SourceCharacter raises PronounPossessive hands high above PronounPossessive head.",
-      other: "SourceCharacter lifts TargetCharacter's hands high above TargetCharacter's head."
-    },
-    BackBoxTie: {
-      self: "SourceCharacter draws PronounPossessive arms back into a box-tie behind PronounSelf.",
-      other: "SourceCharacter draws TargetCharacter's arms back into a box-tie behind TargetCharacter."
-    },
-    BackElbowTouch: {
-      self: "SourceCharacter pulls PronounPossessive elbows together behind PronounPossessive back.",
-      other: "SourceCharacter pulls TargetCharacter's elbows together behind TargetCharacter's back."
-    },
-    BackCuffs: {
-      self: "SourceCharacter cuffs PronounPossessive wrists behind PronounPossessive back.",
-      other: "SourceCharacter cuffs TargetCharacter's wrists behind TargetCharacter's back."
-    },
-    AllFours: {
-      self: "SourceCharacter drops onto all fours.",
-      other: "SourceCharacter puts TargetCharacter down onto all fours."
-    },
-    Hogtied: {
-      self: "SourceCharacter settles onto PronounPossessive belly.",
-      other: "SourceCharacter lays TargetCharacter down onto TargetPronounPossessive belly."
-    }
-  };
-  function seidrPoseChatTemplate(poseId, side) {
-    const entry = SEIDR_POSE_CHAT[String(poseId || "")];
-    if (entry && entry[side]) return entry[side];
-    return FALLBACK[side];
-  }
-
-  // src/poses/apply.ts
-  function seidrCanPoseTarget(actor, acted) {
-    if (!actor || !acted) return false;
-    if (actor === acted) return true;
-    try {
-      if (actor.IsPlayer && actor.IsPlayer() && acted.IsPlayer && acted.IsPlayer()) return true;
-    } catch (e) {
-    }
-    try {
-      if (typeof ServerChatRoomGetAllowItem === "function") {
-        return !!ServerChatRoomGetAllowItem(actor, acted);
-      }
-    } catch (e2) {
-    }
-    return !!acted.AllowItem;
-  }
-  function seidrApplyClubPose(C, pose) {
-    if (!C || !pose) return;
-    try {
-      if (typeof PoseSetActive === "function") PoseSetActive(C, pose, false);
-      else if (typeof CharacterSetActivePose === "function") CharacterSetActivePose(C, pose);
-    } catch (e) {
-    }
-    seidrSyncPose(C);
-  }
-  function seidrSyncPose(C) {
-    if (!C) return;
-    try {
-      const own = !!(C.IsPlayer && C.IsPlayer());
-      if (own && typeof ServerSend === "function") {
-        if (typeof ServerPlayerIsInChatRoom === "function" && !ServerPlayerIsInChatRoom()) return;
-        ServerSend("ChatRoomCharacterPoseUpdate", { Pose: C.ActivePose });
-      } else if (typeof ChatRoomCharacterUpdate === "function") {
-        ChatRoomCharacterUpdate(C);
-      }
-    } catch (e2) {
-    }
-  }
-  function seidrApplyPoseOnOther(target2, pose) {
-    if (!target2 || !pose) return false;
-    const self = target2 === Player || typeof target2.MemberNumber === "number" && typeof Player !== "undefined" && Player && target2.MemberNumber === Player.MemberNumber;
-    if (self) {
-      seidrCmdWarn("Use Club Pose menu on yourself.");
-      return false;
-    }
-    try {
-      if (typeof target2.IsNpc === "function" && target2.IsNpc()) {
-        seidrCmdWarn("Poses only work on other players, not NPCs.");
-        return false;
-      }
-    } catch (eNpc) {
-    }
-    if (typeof target2.MemberNumber !== "number") {
-      seidrCmdWarn("Poses only work on other players, not NPCs.");
-      return false;
-    }
-    if (!seidrCanPoseTarget(Player, target2)) {
-      seidrCmdError("You cannot change that person's pose right now.");
-      return false;
-    }
-    if (!seidrPoseAvailable(target2, pose, { aided: true })) {
-      seidrCmdWarn('Pose "' + (seidrPoseLabel(pose) || pose) + '" is not available on that person.');
-      return false;
-    }
-    seidrApplyClubPose(target2, pose);
-    seidrPublishActionText(seidrPoseChatTemplate(pose, "other"), Player, target2);
-    return true;
-  }
 
   // src/io/importCompare.ts
   function seidrImportFingerprint(obj) {
@@ -8220,13 +9172,7 @@
   // src/animations/play.ts
   var playing = false;
   function applyPose(C, pose) {
-    if (!C || !pose) return;
-    try {
-      if (typeof PoseSetActive === "function") PoseSetActive(C, pose, false);
-      else if (typeof CharacterSetActivePose === "function") CharacterSetActivePose(C, pose);
-    } catch (e) {
-    }
-    seidrSyncPose(C);
+    seidrApplyClubPose(C, pose);
   }
   function applyFace(C, step) {
     if (!C || typeof CharacterSetFacialExpression !== "function") return;
@@ -8370,9 +9316,13 @@
           break;
         case "canChangePose": {
           const pose = rule.pose || "Kneel";
-          if (typeof PoseCanChangeUnaided === "function") ok = !!PoseCanChangeUnaided(C, pose);
-          else if (typeof C.CanChangeToPose === "function") ok = !!C.CanChangeToPose(pose);
-          else ok = true;
+          if (typeof PoseCanChangeUnaided === "function") {
+            ok = !!PoseCanChangeUnaided(C, pose);
+          } else if (typeof C.CanChangeToPose === "function") {
+            ok = !!C.CanChangeToPose(pose);
+          } else {
+            ok = seidrPoseAvailable(C, pose);
+          }
           break;
         }
         case "accessible": {
@@ -8769,7 +9719,7 @@
     }
     data.Dictionary.push({ ActivityName: template });
   }
-  function writeLabels(cache2, actions) {
+  function writeLabels2(cache2, actions) {
     if (!cache2 || !cache2.cache) return;
     actions.forEach(function(action) {
       const actName = seidrActionActivityName(action.id);
@@ -8789,7 +9739,7 @@
   function ensureLabels(actions) {
     if (typeof ActivityDictionaryLoad !== "function") return;
     const cache2 = ActivityDictionaryLoad();
-    writeLabels(cache2, actions);
+    writeLabels2(cache2, actions);
   }
   function removeStaleActivities(keep) {
     if (typeof ActivityFemale3DCG === "undefined" || !Array.isArray(ActivityFemale3DCG)) return;
@@ -8856,13 +9806,7 @@
     ensureLabels(actions);
   }
   function applyPose2(C, pose) {
-    if (!C || !pose) return;
-    try {
-      if (typeof PoseSetActive === "function") PoseSetActive(C, pose, false);
-      else if (typeof CharacterSetActivePose === "function") CharacterSetActivePose(C, pose);
-    } catch (e) {
-    }
-    seidrSyncPose(C);
+    seidrApplyClubPose(C, pose);
   }
   function canPoseTarget(actor, acted) {
     if (!actor || !acted) return false;
@@ -14336,6 +15280,39 @@
     seidrBuildReactionsTab(root4);
   }
 
+  // src/poses/invertRoom.ts
+  function seidrEnsureGraphicsSettings() {
+    if (typeof Player === "undefined" || !Player) return null;
+    if (!Player.GraphicsSettings || typeof Player.GraphicsSettings !== "object") {
+      Player.GraphicsSettings = { InvertRoom: true };
+    }
+    return Player.GraphicsSettings;
+  }
+  function seidrGetDontRotateScreen() {
+    const gs = seidrEnsureGraphicsSettings();
+    if (!gs) return false;
+    return gs.InvertRoom === false;
+  }
+  function seidrSetDontRotateScreen(on) {
+    const gs = seidrEnsureGraphicsSettings();
+    if (!gs) return;
+    gs.InvertRoom = !on;
+    try {
+      if (typeof ServerAccountUpdate !== "undefined" && ServerAccountUpdate && typeof ServerAccountUpdate.QueueData === "function") {
+        ServerAccountUpdate.QueueData({ GraphicsSettings: Player.GraphicsSettings });
+      }
+    } catch (e) {
+    }
+  }
+  function seidrToggleDontRotateScreen() {
+    const next = !seidrGetDontRotateScreen();
+    seidrSetDontRotateScreen(next);
+    return next;
+  }
+  Seidr.getDontRotateScreen = seidrGetDontRotateScreen;
+  Seidr.setDontRotateScreen = seidrSetDontRotateScreen;
+  Seidr.toggleDontRotateScreen = seidrToggleDontRotateScreen;
+
   // src/poses/styles.ts
   function seidrPoseCss() {
     return [
@@ -14380,6 +15357,10 @@
       "  cursor: pointer; font: inherit;",
       "}",
       ".seidr-pose-tile:hover:not(:disabled) { border-color: var(--seidr-color-d4a017, #d4a017); }",
+      ".seidr-pose-tile-on {",
+      "  border-color: var(--seidr-color-d4a017, #d4a017);",
+      "  box-shadow: inset 0 0 0 1px var(--seidr-color-d4a017, #d4a017);",
+      "}",
       ".seidr-pose-tile:disabled {",
       "  opacity: 0.35; cursor: not-allowed;",
       "}",
@@ -14391,10 +15372,60 @@
       ".seidr-pose-tile-label {",
       "  font-size: 10px; line-height: 1.2; text-align: center;",
       "  color: var(--seidr-color-a898b0, #a898b0); max-width: 100%;",
-      "  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;",
+      "  overflow: hidden; white-space: normal;",
       "}",
       ".seidr-pose-empty {",
       "  padding: 16px 8px; text-align: center; color: var(--seidr-color-a898b0, #a898b0); font-size: 12px;",
+      "}",
+      ".seidr-pose-height {",
+      "  margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.1);",
+      "  display: grid; grid-template-columns: auto 1fr 64px auto; gap: 8px; align-items: center;",
+      "}",
+      ".seidr-pose-height-label {",
+      "  font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase;",
+      "  color: var(--seidr-color-d4a017, #d4a017); font-weight: 600;",
+      "}",
+      ".seidr-pose-height-range {",
+      "  width: 100%; accent-color: var(--seidr-color-d4a017, #d4a017); cursor: pointer;",
+      "}",
+      ".seidr-pose-height-num {",
+      "  width: 64px; box-sizing: border-box; padding: 4px 6px;",
+      "  border-radius: 4px; border: 1px solid rgba(255,255,255,0.14);",
+      "  background: rgb(var(--seidr-rgb-14101c, 20 16 28) / 0.9); color: inherit; font: inherit;",
+      "}",
+      ".seidr-pose-height-reset {",
+      "  padding: 4px 10px; border-radius: 4px; border: 1px solid rgba(255,255,255,0.14);",
+      "  background: transparent; color: inherit; cursor: pointer; font: inherit; font-size: 11px;",
+      "}",
+      ".seidr-pose-height-reset:hover:not(:disabled) { border-color: var(--seidr-color-d4a017, #d4a017); color: var(--seidr-color-d4a017, #d4a017); }",
+      ".seidr-pose-height-range:disabled, .seidr-pose-height-num:disabled, .seidr-pose-height-reset:disabled {",
+      "  opacity: 0.35; cursor: not-allowed;",
+      "}",
+      ".seidr-pose-invert {",
+      "  margin-top: 10px; display: flex; align-items: center; gap: 8px;",
+      "  font-size: 12px; color: var(--seidr-color-f0e6d4, #f0e6d4);",
+      "}",
+      ".seidr-pose-invert[hidden] { display: none !important; }",
+      ".seidr-pose-invert input {",
+      "  width: 16px; height: 16px; accent-color: var(--seidr-color-d4a017, #d4a017); cursor: pointer; flex-shrink: 0;",
+      "}",
+      ".seidr-pose-invert label { cursor: pointer; user-select: none; }",
+      "#seidr-pose-invert-btn.seidr-pose-invert-on {",
+      "  border-color: var(--seidr-color-d4a017, #d4a017);",
+      "  box-shadow: inset 0 0 0 1px var(--seidr-color-d4a017, #d4a017);",
+      "}",
+      "#seidr-pose-btn.dialog-menubar-button,",
+      "#seidr-pose-invert-btn.dialog-menubar-button {",
+      "  width: var(--menu-button-size); height: var(--menu-button-size);",
+      "  min-width: var(--menu-button-size); min-height: var(--menu-button-size);",
+      "  aspect-ratio: 1 / 1; flex-shrink: 0;",
+      "}",
+      "#seidr-pose-btn > .button-image,",
+      "#seidr-pose-invert-btn > .button-image {",
+      "  object-fit: contain;",
+      "}",
+      "#dialog-expression-menu-left > #seidr-pose-btn {",
+      "  margin-top: calc(0.5 * var(--gap, 6px));",
       "}"
     ].join("\n");
   }
@@ -14408,9 +15439,18 @@
 
   // src/poses/ui.ts
   var BTN_ID = "seidr-pose-btn";
+  var INVERT_BTN_ID = "seidr-pose-invert-btn";
   var DIALOG_MENUBAR_ID = "dialog-dialog-menubar";
+  var SELF_MENUBAR_IDS = {
+    Expression: "dialog-expression-menubar",
+    Pose: "dialog-pose-menubar",
+    SavedExpressions: "dialog-expression-preset-menubar",
+    OwnerRules: "dialog-owner-rules-menubar"
+  };
   var PANEL_ID = "seidr-pose-panel";
   var GRID_ID = "seidr-pose-grid";
+  var INVERT_BTN_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2" fill="none" stroke="black" stroke-width="1.8"/><path d="M9 8h6M9 12h6M9 16h4" fill="none" stroke="black" stroke-width="1.5" stroke-linecap="round"/></svg>';
+  var INVERT_BTN_ICON_URL = "data:image/svg+xml," + encodeURIComponent(INVERT_BTN_SVG);
   var CLUB_POSE_ICON = {
     BaseUpper: "Icons/Poses/BaseUpper.png",
     Yoked: "Icons/Poses/Yoked.png",
@@ -14424,12 +15464,17 @@
     KneelingSpread: "Icons/Poses/KneelingSpread.png",
     AllFours: "Icons/Poses/AllFours.png"
   };
+  var SEIDR_POSE_ICON = {
+    Spread: "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%221440%22%20height%3D%221440%22%20viewBox%3D%220%200%2090%2090%22%20fill%3D%22black%22%20stroke%3D%22white%22%20stroke-width%3D%221.25%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22%3E%3Cpath%20d%3D%22M30%203%20C26%209%2025%2014%2024%2020%20C22%2028%2020%2034%2018%2039%20Q17%2042%2017%2045%20C12%2051%209%2059%209%2065%20L6%2076%20Q1%2080%202%2084%20Q3%2086%2012%2086%20Q15%2086%2015%2083%20L15%2079%20C16%2073%2024%2063%2025%2054%20L27%2048%20C32%2042%2040%2029%2044%2017%20H46%20C50%2029%2058%2042%2063%2048%20L65%2054%20C66%2063%2074%2073%2075%2079%20L75%2083%20Q75%2086%2078%2086%20Q87%2086%2088%2084%20Q89%2080%2084%2076%20L81%2065%20C81%2059%2078%2051%2073%2045%20Q73%2042%2072%2039%20C70%2034%2068%2028%2066%2020%20C65%2014%2064%209%2060%203%20Z%22%2F%3E%3C%2Fsvg%3E",
+    Suspension: "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%221440%22%20height%3D%221440%22%20viewBox%3D%220%200%2090%2090%22%20fill%3D%22black%22%20stroke%3D%22white%22%20stroke-width%3D%221.25%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22%3E%3Cpath%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%223%22%20d%3D%22M45%202V11M45%2011L23%2042M45%2011L67%2042%22%2F%3E%3Ccircle%20cx%3D%2245%22%20cy%3D%229%22%20r%3D%224%22%20fill%3D%22white%22%20stroke%3D%22black%22%20stroke-width%3D%222.5%22%2F%3E%3Cpath%20d%3D%22M38%2061%20Q30%2061%2027%2068%20L18%2079%20Q12%2081%2013%2085%20Q16%2089%2022%2084%20L35%2073%20L41%2069%20Z%22%2F%3E%3Cpath%20transform%3D%22translate%2890%200%29%20scale%28-1%201%29%22%20d%3D%22M38%2061%20Q30%2061%2027%2068%20L18%2079%20Q12%2081%2013%2085%20Q16%2089%2022%2084%20L35%2073%20L41%2069%20Z%22%2F%3E%3Cpath%20d%3D%22M42%2072%20L41%2067%20Q31%2066%2034%2057%20Q37%2051%2032%2045%20Q29%2040%2034%2029%20L36%2018%20Q32%2013%2036%2011%20Q42%2010%2043%2016%20L44%2031%20H46%20L47%2016%20Q48%2010%2054%2011%20Q58%2013%2054%2018%20L56%2029%20Q61%2040%2058%2045%20Q53%2051%2056%2057%20Q59%2066%2049%2067%20L48%2072%20Z%22%2F%3E%3Crect%20x%3D%2221%22%20y%3D%2239%22%20width%3D%2248%22%20height%3D%226%22%20rx%3D%222%22%2F%3E%3Ccircle%20cx%3D%2245%22%20cy%3D%2278%22%20r%3D%229%22%2F%3E%3C%2Fsvg%3E"
+  };
   var BELLY_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1536 1024" aria-hidden="true"><path fill="#f0e6d4" d="M1260.5 265.1c-6.6 1.5-21.5 9.5-30.5 16.3-4.7 3.5-14.3 11.4-21.4 17.6-7.1 6.1-21.8 18.3-32.7 27.1-10.8 8.7-20.9 17.3-22.4 19-7.8 9.3-9.9 20.3-5.7 29 1.2 2.4 5.4 8.4 9.3 13.3 18.6 23.5 20 33.4 17.9 125.8-1.4 64.2-.8 90.5 2.9 112.9l1.7 10.7 7.6 8.3c4.2 4.6 7.5 8.5 7.4 8.6-.2.2-5.1-2-11-4.8-26.8-12.6-70.8-28.4-100.1-35.9-8.8-2.3-17.7-4.6-19.8-5.1-3.3-.9-4.1-1.8-7.2-8-11.2-22.1-26.3-40.6-44.5-54.2-43.5-32.7-105.4-37.7-157.5-12.8-18.5 8.9-31.2 17.6-64 43.7-38.3 30.5-54.8 40.8-73 45.4-12.8 3.3-30.4 4.5-44.2 3.1-32.9-3.3-61.3-13.5-113.4-40.7-51.5-26.8-71.9-36.2-97.4-44.8-32.9-11.1-63.3-15.5-79.5-11.6-15.6 3.7-26.8 14.2-31.9 30-1.1 3.6-4.3 17.5-7.1 31-4.9 24-10.8 48.2-20.6 84.6l-4.8 18.1-38.6.6c-57.5.9-99.6 5-125 12.3-23.9 6.9-36.3 24.6-28.6 40.9 2.9 6.1 6.5 9.7 13.1 12.7l5 2.3h221l4.1-2.2c7.1-3.8 11.5-10 18.9-26.5 11.3-25.4 30.8-70.6 35.9-83.1 2.7-6.4 5.2-11.7 5.6-11.7 1.7 0 5 5.3 5 7.9 0 5-15.3 46.5-30.1 81.8-3.5 8.4-4 10.4-3 11.7 1.9 2.3 18.8 10.3 25.6 12.2 3.9 1.1 11.6 1.8 22 2.1 19.6.6 28.2-.9 49-8.7 23.6-8.8 15.1-8.2 129-8.4 106.5-.2 105.6-.2 164.6-5.6 58.4-5.4 69.9-4.5 152.9 11.9 53.2 10.5 69.8 13.2 105 17.5 84.3 10.3 193.9 7.7 235-5.6 27.4-8.8 41.1-27.5 38-52.1-2.3-18.8-6.3-31.7-25.7-83.7-22.8-61-24.7-66.2-33.8-92.6-28-81.3-35.9-120.1-29.6-146.4 5.4-22.8 19.5-48.6 40.5-74.5 11.6-14.2 13.6-17.8 13.6-24.3 0-12.2-11.9-18.7-27.5-15.1"/><path fill="#f0e6d4" d="M288 289.7c-13.3 1.4-33.7 8-49 15.9-42.7 22.2-72.4 61.2-77 101.2-1.8 16.3 1.7 37.8 8.9 53.6 2.7 5.9 3.1 6.3 6.9 6.9 2.2.4 5 1.5 6.3 2.6 2.3 1.8 2.4 2.5 2.3 13.3 0 13.1-1.5 19.2-9.9 41.9-7.1 19.1-7.8 22.4-7.3 31.9.7 12 5.1 20.2 17.3 32.2 10.6 10.3 12.5 13.5 12.5 20.2 0 6.9-2.4 11.4-9.2 17.9-5.6 5.2-6 5.9-4.6 7.3.8.8 4.6 2 8.4 2.6 13.5 2.1 29.7-3.3 43.8-14.7 3.8-3 7.2-5.5 7.6-5.5 2 0 8.8 7.4 9.9 10.8 2.7 8.1-.2 19.6-6.6 26.4-1.6 1.7-2.3 3.3-1.9 4.4.5 1.4 1.9 1.6 10.4 1.2 17.6-.8 35.7-9.3 52.1-24.4l7.7-7.2 3.2-14.8c1.7-8.2 4.6-22.6 6.3-31.9 6.2-34.2 9.8-43.6 21-54.8 11.8-11.8 26.2-17.1 46.4-17 23.5.1 49.1 6.6 89.9 22.8l11.9 4.7 6.5-3.4c8.4-4.2 17.4-12.9 20.7-19.9 4.4-9.6 3.5-10.8-6.5-8.3-10.3 2.5-20.8 1.6-29.3-2.4-3.7-1.7-6.7-3.5-6.7-3.9s3.1-2.1 6.8-3.8c8.9-4 20.1-14.9 22.5-22 2.2-6.4 2.1-10.7-.3-13.8-1.9-2.4-2.5-2.5-14.2-2.9-10.4-.3-13.3-.8-18.6-3-23.8-9.9-37.1-26.4-57.2-71.3-14.9-33.2-22.9-47.3-34.2-59.9-15.2-17.1-36.9-28.5-60.8-32.1-8.6-1.4-27-1.7-36-.8m1092.5 10.7c-13.6 3.1-23.3 8.3-46.3 24.4-16.4 11.5-25.9 17.4-40.7 25.2-34.1 18-40.9 29.5-31.3 52.4 6.2 14.7 7.8 21.1 7.8 31 0 10.4-2.6 26.7-7 43.2l-3 11.2 6.4 17.8c12.6 35 35.6 94.7 36.3 94 .6-.6 4.6-27.3 8.8-58.1 5.6-41.1 11.4-78.8 14.4-94 7.2-35.5 20.6-57.3 58.1-94.6 20.8-20.7 26-26.9 27.4-33.2.8-3.5-.8-9.7-3.4-13-4.7-5.9-16.8-8.7-27.5-6.3"/></svg>';
-  var POSE_BTN_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 89 102"><path fill="black" d="M23 13Q18 17 16 25L13 55Q11 66 17 70Q20 73 25 71L26 74Q25 81 21 89L69 89Q65 81 63 74L64 71Q70 73 74 68Q79 63 77 55L74 25Q71 15 64 12Q57 8 51 9L50 6L38 6L37 9Q29 9 23 13Z"/><path d="M25.7 25.6C21 32 18.4 39 18.4 43C18.4 49 22 53 26.2 55C32 59 38.6 59 43.4 54.7Q45.3 52.5 45.9 50.2" fill="none" stroke="white" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M25.7 25.6C21 32 18.4 39 18.4 43C18.4 49 22 53 26.2 55C32 59 38.6 59 43.4 54.7Q45.3 52.5 45.9 50.2" transform="translate(89 0) scale(-1 1)" fill="none" stroke="white" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M25.4 57.5C25.9 63.4 27.1 67.3 26.9 70.5C26.6 76.4 22.6 83.8 19.4 89.6" fill="none" stroke="white" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M25.4 57.5C25.9 63.4 27.1 67.3 26.9 70.5C26.6 76.4 22.6 83.8 19.4 89.6" transform="translate(89 0) scale(-1 1)" fill="none" stroke="white" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  var POSE_BTN_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="102" height="102" viewBox="0 0 89 102"><path fill="black" d="M23 13Q18 17 16 25L13 55Q11 66 17 70Q20 73 25 71L26 74Q25 81 21 89L69 89Q65 81 63 74L64 71Q70 73 74 68Q79 63 77 55L74 25Q71 15 64 12Q57 8 51 9L50 6L38 6L37 9Q29 9 23 13Z"/><path d="M25.7 25.6C21 32 18.4 39 18.4 43C18.4 49 22 53 26.2 55C32 59 38.6 59 43.4 54.7Q45.3 52.5 45.9 50.2" fill="none" stroke="white" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M25.7 25.6C21 32 18.4 39 18.4 43C18.4 49 22 53 26.2 55C32 59 38.6 59 43.4 54.7Q45.3 52.5 45.9 50.2" transform="translate(89 0) scale(-1 1)" fill="none" stroke="white" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M25.4 57.5C25.9 63.4 27.1 67.3 26.9 70.5C26.6 76.4 22.6 83.8 19.4 89.6" fill="none" stroke="white" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M25.4 57.5C25.9 63.4 27.1 67.3 26.9 70.5C26.6 76.4 22.6 83.8 19.4 89.6" transform="translate(89 0) scale(-1 1)" fill="none" stroke="white" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   var POSE_BTN_ICON_URL = "data:image/svg+xml," + encodeURIComponent(POSE_BTN_SVG);
   var panel = null;
   var escBound = false;
   var poseBtnImg = null;
+  var poseBtnRaster = null;
   var lastBtnRect = null;
   var lastTargetMember = null;
   function ensurePoseBtnImg() {
@@ -14439,16 +15484,42 @@
     }
     return poseBtnImg;
   }
+  function ensurePoseBtnRaster() {
+    const img = ensurePoseBtnImg();
+    if (!img.complete || img.naturalWidth <= 0 || img.naturalHeight <= 0) return null;
+    if (poseBtnRaster) return poseBtnRaster;
+    const side = 128;
+    const canvas = document.createElement("canvas");
+    canvas.width = side;
+    canvas.height = side;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0, side, side);
+    poseBtnRaster = canvas;
+    return canvas;
+  }
   function isDialogIntroMode() {
     return (typeof DialogMenuMode !== "undefined" ? DialogMenuMode : "") === "dialog";
   }
-  function isOtherDialogTarget(C) {
+  function selfMenuSelected() {
+    return typeof DialogSelfMenuSelected === "string" && DialogSelfMenuSelected ? DialogSelfMenuSelected : "Expression";
+  }
+  function selfExpressionIntro() {
+    const C = typeof CurrentCharacter !== "undefined" ? CurrentCharacter : null;
+    return isSelfDialogTarget(C) && isDialogIntroMode() && selfMenuSelected() === "Expression";
+  }
+  function isSelfDialogTarget(C) {
     if (!C || typeof Player === "undefined" || !Player) return false;
     try {
-      if (C.IsPlayer && C.IsPlayer()) return false;
+      if (C.IsPlayer && C.IsPlayer()) return true;
     } catch (e) {
     }
-    if (C === Player) return false;
+    if (C === Player) return true;
+    return typeof C.MemberNumber === "number" && C.MemberNumber === Player.MemberNumber;
+  }
+  function isPoseDialogTarget(C) {
+    if (!C || typeof Player === "undefined" || !Player) return false;
+    if (isSelfDialogTarget(C)) return true;
     try {
       if (typeof C.IsNpc === "function" && C.IsNpc()) return false;
     } catch (e2) {
@@ -14460,7 +15531,8 @@
   function dialogPoseContextOk() {
     const mode = typeof DialogMenuMode !== "undefined" ? DialogMenuMode : "";
     const C = typeof CurrentCharacter !== "undefined" ? CurrentCharacter : null;
-    if (!isOtherDialogTarget(C)) return false;
+    if (!isPoseDialogTarget(C)) return false;
+    if (isSelfDialogTarget(C)) return selfExpressionIntro();
     if (mode === "dialog") return true;
     if (mode !== "items" && mode !== "activities") return false;
     if (!C.FocusGroup) return false;
@@ -14490,9 +15562,20 @@
     }
   }
   function poseIconHtml(poseId) {
-    const src = CLUB_POSE_ICON[poseId];
+    const key = poseId === SEIDR_POSE_SUSPEND ? "Suspension" : poseId;
+    const src = CLUB_POSE_ICON[key] || SEIDR_POSE_ICON[key];
     if (src) return '<img src="' + src + '" alt="" />';
     return BELLY_SVG;
+  }
+  function seidrPickerPoses() {
+    const out = [];
+    for (let i = 0; i < SEIDR_ACTION_POSES.length; i++) {
+      const p = SEIDR_ACTION_POSES[i];
+      if (p.id === "Suspension") continue;
+      out.push(p);
+    }
+    out.push({ id: SEIDR_POSE_SUSPEND, label: "Suspend" });
+    return out;
   }
   function ensureDom() {
     seidrInjectPoseStyles();
@@ -14510,16 +15593,32 @@
         "  </button>",
         '  <button type="button" class="seidr-pose-icon-btn" data-seidr-pose="close" title="Close">\xD7</button>',
         "</div>",
-        '<div class="seidr-pose-body"><div class="seidr-pose-grid" id="' + GRID_ID + '"></div></div>'
+        '<div class="seidr-pose-body">',
+        '  <div class="seidr-pose-grid" id="' + GRID_ID + '"></div>',
+        '  <div class="seidr-pose-height" data-seidr-pose-height>',
+        '    <div class="seidr-pose-height-label">Height</div>',
+        '    <input type="range" class="seidr-pose-height-range" min="0" max="100" step="1" aria-label="Height percent" />',
+        '    <input type="number" class="seidr-pose-height-num" min="0" max="100" step="1" aria-label="Height percent number" />',
+        '    <button type="button" class="seidr-pose-height-reset" title="Reset height">Reset</button>',
+        "  </div>",
+        '  <div class="seidr-pose-invert" data-seidr-pose-invert hidden>',
+        `    <input type="checkbox" id="seidr-pose-invert-check" aria-label="Don't rotate screen" />`,
+        `    <label for="seidr-pose-invert-check">Don't rotate screen</label>`,
+        "  </div>",
+        "</div>"
       ].join("");
       ["pointerdown", "mousedown", "mouseup", "wheel", "touchstart"].forEach(function(type) {
         panel.addEventListener(type, function(ev) {
           ev.stopPropagation();
         });
       });
+      bindHeightControls(panel);
+      bindInvertControls(panel);
       panel.addEventListener("click", function(ev) {
         ev.stopPropagation();
         const t = ev.target;
+        if (t && t.closest && t.closest("[data-seidr-pose-height]")) return;
+        if (t && t.closest && t.closest("[data-seidr-pose-invert]")) return;
         if (t && t.closest && t.closest('[data-seidr-pose="settings"]')) {
           if (typeof Seidr.openSettings === "function") {
             try {
@@ -14538,7 +15637,7 @@
         const poseId = tile.getAttribute("data-pose-id");
         if (!poseId) return;
         const C = typeof CurrentCharacter !== "undefined" ? CurrentCharacter : null;
-        if (!isOtherDialogTarget(C)) return;
+        if (!isPoseDialogTarget(C)) return;
         if (seidrApplyPoseOnOther(C, poseId)) closePanel();
       });
       document.body.appendChild(panel);
@@ -14560,21 +15659,140 @@
     const grid = document.getElementById(GRID_ID);
     if (!grid) return;
     const C = typeof CurrentCharacter !== "undefined" ? CurrentCharacter : null;
-    if (!isOtherDialogTarget(C)) {
+    if (!isPoseDialogTarget(C)) {
       grid.innerHTML = '<div class="seidr-pose-empty">No target</div>';
       lastTargetMember = null;
       return;
     }
     lastTargetMember = typeof C.MemberNumber === "number" ? C.MemberNumber : null;
+    const aided = !isSelfDialogTarget(C);
+    const inverted = seidrHasSuspension(C);
+    const tiles = seidrPickerPoses();
     const parts = [];
-    for (let i = 0; i < SEIDR_ACTION_POSES.length; i++) {
-      const p = SEIDR_ACTION_POSES[i];
-      const ok = seidrPoseAvailable(C, p.id, { aided: true });
+    for (let i = 0; i < tiles.length; i++) {
+      const p = tiles[i];
+      const ok = p.id === SEIDR_POSE_SUSPEND ? seidrCanToggleSuspend(C, { aided }) : seidrPoseAvailable(C, p.id, { aided });
+      const selected = p.id === SEIDR_POSE_SUSPEND && inverted;
       parts.push(
-        '<button type="button" class="seidr-pose-tile" data-pose-id="' + p.id + '"' + (ok ? "" : " disabled") + ' title="' + p.label + '">' + poseIconHtml(p.id) + '<span class="seidr-pose-tile-label">' + p.label + "</span></button>"
+        '<button type="button" class="seidr-pose-tile' + (selected ? " seidr-pose-tile-on" : "") + '" data-pose-id="' + p.id + '"' + (ok ? "" : " disabled") + ' title="' + p.label + '">' + poseIconHtml(p.id) + '<span class="seidr-pose-tile-label">' + p.label + "</span></button>"
       );
     }
     grid.innerHTML = parts.length ? parts.join("") : '<div class="seidr-pose-empty">No poses available</div>';
+    syncHeightControls();
+    syncInvertControls();
+  }
+  function heightControls() {
+    const row = panel ? panel.querySelector("[data-seidr-pose-height]") : null;
+    return {
+      row,
+      range: row ? row.querySelector(".seidr-pose-height-range") : null,
+      num: row ? row.querySelector(".seidr-pose-height-num") : null,
+      reset: row ? row.querySelector(".seidr-pose-height-reset") : null
+    };
+  }
+  function heightTargetAllowed(C) {
+    if (!isPoseDialogTarget(C)) return false;
+    if (isSelfDialogTarget(C)) return true;
+    return seidrCanPoseTarget(Player, C);
+  }
+  function syncHeightControls() {
+    const ctrls = heightControls();
+    if (!ctrls.range || !ctrls.num || !ctrls.reset) return;
+    const C = typeof CurrentCharacter !== "undefined" ? CurrentCharacter : null;
+    const allowed = heightTargetAllowed(C);
+    const member = C && typeof C.MemberNumber === "number" ? C.MemberNumber : null;
+    const active = member != null ? seidrHeightGet(member) : null;
+    const display = active != null ? String(active) : String(seidrHeightRestPercent(C));
+    ctrls.range.disabled = !allowed;
+    ctrls.num.disabled = !allowed;
+    ctrls.reset.disabled = !allowed || active == null;
+    if (document.activeElement !== ctrls.range) ctrls.range.value = display;
+    if (document.activeElement !== ctrls.num) ctrls.num.value = display;
+  }
+  function invertControls() {
+    const row = panel ? panel.querySelector("[data-seidr-pose-invert]") : null;
+    return {
+      row,
+      check: row ? row.querySelector('input[type="checkbox"]') : null
+    };
+  }
+  function syncInvertControls() {
+    const ctrls = invertControls();
+    if (!ctrls.row || !ctrls.check) return;
+    const C = typeof CurrentCharacter !== "undefined" ? CurrentCharacter : null;
+    const self = isSelfDialogTarget(C);
+    if (self) {
+      ctrls.row.removeAttribute("hidden");
+      ctrls.check.disabled = false;
+      ctrls.check.checked = seidrGetDontRotateScreen();
+    } else {
+      ctrls.row.setAttribute("hidden", "");
+      ctrls.check.disabled = true;
+    }
+    syncInvertMenubarBtn();
+  }
+  function bindInvertControls(root4) {
+    const check = root4.querySelector('[data-seidr-pose-invert] input[type="checkbox"]');
+    if (!check || check.dataset.seidrBound === "1") return;
+    check.dataset.seidrBound = "1";
+    check.addEventListener("change", function() {
+      const C = typeof CurrentCharacter !== "undefined" ? CurrentCharacter : null;
+      if (!isSelfDialogTarget(C)) {
+        syncInvertControls();
+        return;
+      }
+      seidrSetDontRotateScreen(!!check.checked);
+      syncInvertMenubarBtn();
+    });
+  }
+  function bindHeightControls(root4) {
+    const range = root4.querySelector(".seidr-pose-height-range");
+    const num2 = root4.querySelector(".seidr-pose-height-num");
+    const reset = root4.querySelector(".seidr-pose-height-reset");
+    if (!range || !num2 || !reset) return;
+    const livePreview = function(raw) {
+      const C = typeof CurrentCharacter !== "undefined" ? CurrentCharacter : null;
+      if (!heightTargetAllowed(C) || typeof C.MemberNumber !== "number") return;
+      const n = Number(raw);
+      if (!isFinite(n)) return;
+      seidrHeightSetLocal(C.MemberNumber, n);
+      if (document.activeElement !== range) range.value = String(Math.round(n));
+      if (document.activeElement !== num2) num2.value = String(Math.round(n));
+      reset.disabled = false;
+    };
+    const commit = function(raw) {
+      const C = typeof CurrentCharacter !== "undefined" ? CurrentCharacter : null;
+      if (!heightTargetAllowed(C)) return;
+      const n = Number(raw);
+      if (!isFinite(n)) {
+        syncHeightControls();
+        return;
+      }
+      seidrApplyHeightOnOther(C, n);
+      syncHeightControls();
+    };
+    range.addEventListener("input", function() {
+      livePreview(range.value);
+      num2.value = range.value;
+    });
+    range.addEventListener("change", function() {
+      commit(range.value);
+    });
+    num2.addEventListener("input", function() {
+      livePreview(num2.value);
+      if (isFinite(Number(num2.value))) range.value = String(Math.round(Number(num2.value)));
+    });
+    num2.addEventListener("change", function() {
+      commit(num2.value);
+    });
+    reset.addEventListener("click", function(ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const C = typeof CurrentCharacter !== "undefined" ? CurrentCharacter : null;
+      if (!heightTargetAllowed(C)) return;
+      seidrApplyHeightOnOther(C, null);
+      syncHeightControls();
+    });
   }
   function buttonClientRect() {
     const htmlBtn = document.getElementById(BTN_ID);
@@ -14616,16 +15834,104 @@
   function removeHtmlMenubarBtn() {
     const el3 = document.getElementById(BTN_ID);
     if (el3 && el3.parentNode) el3.parentNode.removeChild(el3);
+    removeInvertMenubarBtn();
   }
-  function ensureHtmlMenubarBtn() {
-    if (!dialogPoseContextOk() || !isDialogIntroMode()) {
-      removeHtmlMenubarBtn();
+  function removeInvertMenubarBtn() {
+    const el3 = document.getElementById(INVERT_BTN_ID);
+    if (el3 && el3.parentNode) el3.parentNode.removeChild(el3);
+  }
+  function selfPoseMenubarActive() {
+    const C = typeof CurrentCharacter !== "undefined" ? CurrentCharacter : null;
+    if (!isSelfDialogTarget(C) || !isDialogIntroMode()) return false;
+    return selfMenuSelected() === "Pose";
+  }
+  function syncInvertMenubarBtn() {
+    const btn3 = document.getElementById(INVERT_BTN_ID);
+    if (!btn3) return;
+    const on = seidrGetDontRotateScreen();
+    btn3.classList.toggle("seidr-pose-invert-on", on);
+    btn3.setAttribute("aria-pressed", on ? "true" : "false");
+    btn3.title = on ? "Don't rotate screen (on)" : "Don't rotate screen";
+  }
+  function poseIntroMenubar() {
+    const C = typeof CurrentCharacter !== "undefined" ? CurrentCharacter : null;
+    if (isSelfDialogTarget(C)) {
+      if (!selfExpressionIntro()) return null;
+      return document.getElementById("dialog-expression-menu-left");
+    }
+    return document.getElementById(DIALOG_MENUBAR_ID);
+  }
+  function ensureInvertMenubarBtn() {
+    if (!selfPoseMenubarActive()) {
+      removeInvertMenubarBtn();
       return;
     }
-    const menubar = document.getElementById(DIALOG_MENUBAR_ID);
-    if (!menubar) return;
-    if (document.getElementById(BTN_ID)) return;
+    const menubar = document.getElementById(SELF_MENUBAR_IDS.Pose);
+    if (!menubar) {
+      removeInvertMenubarBtn();
+      return;
+    }
+    const existing = document.getElementById(INVERT_BTN_ID);
+    if (existing) {
+      if (existing.parentNode === menubar) {
+        syncInvertMenubarBtn();
+        return;
+      }
+      removeInvertMenubarBtn();
+    }
     if (typeof ElementButton === "undefined" || !ElementButton || typeof ElementButton.Create !== "function") {
+      return;
+    }
+    try {
+      const button2 = ElementButton.Create(
+        INVERT_BTN_ID,
+        function() {
+          seidrToggleDontRotateScreen();
+          syncInvertMenubarBtn();
+          syncInvertControls();
+        },
+        {
+          image: INVERT_BTN_ICON_URL,
+          tooltip: "Don't rotate screen",
+          tooltipPosition: "right"
+        },
+        { button: { classList: ["dialog-menubar-button"] } }
+      );
+      menubar.appendChild(button2);
+      syncInvertMenubarBtn();
+    } catch (e) {
+    }
+  }
+  function removePositionsMenubarBtn() {
+    const el3 = document.getElementById(BTN_ID);
+    if (el3 && el3.parentNode) el3.parentNode.removeChild(el3);
+  }
+  function ensureHtmlMenubarBtn() {
+    const C = typeof CurrentCharacter !== "undefined" ? CurrentCharacter : null;
+    const self = isSelfDialogTarget(C);
+    const showPositions = self ? selfExpressionIntro() : dialogPoseContextOk() && isDialogIntroMode();
+    if (!showPositions) {
+      removePositionsMenubarBtn();
+      ensureInvertMenubarBtn();
+      return;
+    }
+    const menubar = poseIntroMenubar();
+    if (!menubar) {
+      removePositionsMenubarBtn();
+      ensureInvertMenubarBtn();
+      return;
+    }
+    const existing = document.getElementById(BTN_ID);
+    if (existing) {
+      if (existing.parentNode !== menubar) {
+        removeHtmlMenubarBtn();
+      } else {
+        ensureInvertMenubarBtn();
+        return;
+      }
+    }
+    if (typeof ElementButton === "undefined" || !ElementButton || typeof ElementButton.Create !== "function") {
+      ensureInvertMenubarBtn();
       return;
     }
     ensurePoseBtnImg();
@@ -14638,13 +15944,15 @@
         {
           image: POSE_BTN_ICON_URL,
           tooltip: "Positions",
-          tooltipPosition: "left"
+          // Self menubar sits at the top; Club tooltips go right. Other-player bar is on the right, so left.
+          tooltipPosition: self ? "right" : "left"
         },
         { button: { classList: ["dialog-menubar-button"] } }
       );
       menubar.appendChild(button2);
     } catch (e) {
     }
+    ensureInvertMenubarBtn();
   }
   function isPanelOpen() {
     return !!(panel && panel.classList.contains("seidr-pose-open"));
@@ -14676,17 +15984,17 @@
   }
   function drawPoseIconIntoButton(r) {
     if (!MainCanvas) return;
-    const img = ensurePoseBtnImg();
-    if (!img.complete || img.naturalWidth <= 0 || img.naturalHeight <= 0) return;
+    const raster = ensurePoseBtnRaster();
+    if (!raster) return;
     const pad = 2;
     const bw = r.w - 2 * pad;
     const bh = r.h - 2 * pad;
-    const scale = Math.min(bw / img.naturalWidth, bh / img.naturalHeight);
-    const dw = img.naturalWidth * scale;
-    const dh = img.naturalHeight * scale;
+    const scale = Math.min(bw / raster.width, bh / raster.height);
+    const dw = raster.width * scale;
+    const dh = raster.height * scale;
     const dx = r.x + pad + (bw - dw) / 2;
     const dy = r.y + pad + (bh - dh) / 2;
-    MainCanvas.drawImage(img, dx, dy, dw, dh);
+    MainCanvas.drawImage(raster, dx, dy, dw, dh);
   }
   function seidrPoseDrawButton() {
     try {
@@ -14720,15 +16028,35 @@
   }
   function seidrPoseDialogTick() {
     try {
+      const C = typeof CurrentCharacter !== "undefined" ? CurrentCharacter : null;
+      if (isSelfDialogTarget(C) && isDialogIntroMode()) {
+        ensureHtmlMenubarBtn();
+        if (!selfExpressionIntro()) {
+          closePanel();
+          return;
+        }
+        if (isPanelOpen()) {
+          const mem = C && typeof C.MemberNumber === "number" ? C.MemberNumber : null;
+          if (mem !== lastTargetMember) rebuildGrid();
+          else {
+            syncHeightControls();
+            syncInvertControls();
+          }
+        }
+        return;
+      }
       if (!dialogPoseContextOk()) {
         hidePanel();
         return;
       }
       ensureHtmlMenubarBtn();
       if (isPanelOpen()) {
-        const C = CurrentCharacter;
         const mem = C && typeof C.MemberNumber === "number" ? C.MemberNumber : null;
         if (mem !== lastTargetMember) rebuildGrid();
+        else {
+          syncHeightControls();
+          syncInvertControls();
+        }
       }
     } catch (e) {
       hidePanel();
@@ -14780,10 +16108,13 @@
   function seidrInstallPoses() {
     if (installed4) return;
     installed4 = true;
+    seidrInstallHeight();
     Seidr.tryHook("DialogDraw", "DialogDraw", 5, drawAfter);
     Seidr.tryHook("seidrPoseCharacterSetCurrent", "CharacterSetCurrent", 5, tickAfter);
     Seidr.tryHook("seidrPoseDialogChangeMode", "DialogChangeMode", 5, tickAfter);
     Seidr.tryHook("seidrPoseDialogChangeFocus", "DialogChangeFocusToGroup", 5, tickAfter);
+    Seidr.tryHook("seidrPoseSelfMenuNext", "DialogFindNextSubMenu", 5, tickAfter);
+    Seidr.tryHook("seidrPoseSelfMenuFind", "DialogFindSubMenu", 5, tickAfter);
     Seidr.tryHook("seidrPoseDialogMenuClick", "DialogMenuButtonClick", 5, function(args, next) {
       try {
         if (seidrPoseTryClick()) return true;
@@ -14814,7 +16145,16 @@
     });
   }
   Seidr.installPoses = seidrInstallPoses;
-  Seidr.poseDestroyUi = seidrPoseDestroyUi;
+  Seidr.poseDestroyUi = function() {
+    try {
+      seidrPoseDestroyUi();
+    } catch (e) {
+    }
+    try {
+      seidrHeightClearAll();
+    } catch (e2) {
+    }
+  };
   Seidr.poseDialogTick = seidrPoseDialogTick;
 
   // src/fastOpen.ts
@@ -23194,16 +24534,30 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
     if (typeof Player === "undefined" || !Player || typeof Player.MemberNumber !== "number") return;
     if (seidrOwnsHub(Player.MemberNumber)) seidrPublishHub(Player.MemberNumber, target2);
   }
-  function seidrHello(want, target2) {
+  function seidrHello(want, target2, opts4) {
     var mine = seidrMyProto();
+    var h = seidrHeightOwnWire();
+    var setH = opts4 && typeof opts4.setH === "number" ? opts4.setH : void 0;
     var fmt = typeof target2 === "number" ? seidrFormatFor(target2) : 1;
     if (fmt === 2) {
-      seidrSendV2([0, mine, Seidr.VERSION, want ? 1 : 0], target2);
+      var arr = [0, mine, Seidr.VERSION, want ? 1 : 0, h];
+      if (typeof setH === "number") arr.push(setH);
+      seidrSendV2(arr, target2);
       return;
     }
-    var payload = { t: "hello", v: 1, ver: Seidr.VERSION, reply: !!want };
+    var payload = { t: "hello", v: 1, ver: Seidr.VERSION, reply: !!want, h };
     if (mine >= 2) payload.proto = mine;
+    if (typeof setH === "number") payload.setH = setH;
     seidrSend(payload, target2);
+  }
+  function seidrPublishHeightHello() {
+    if (!seidrFormatFor()) return;
+    seidrHello(false);
+  }
+  function seidrRequestHeightOn(member, percent) {
+    if (typeof member !== "number") return;
+    var setH = percent == null ? -1 : Math.max(0, Math.min(100, Math.round(percent)));
+    seidrHello(false, member, { setH });
   }
   function seidrSyncRequest(target2) {
     seidrSend({ t: "syncRequest", v: 1 }, target2);
@@ -23230,10 +24584,19 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
   Seidr.peerHas = function(member) {
     return !!(seidrPeers && seidrPeers[member]);
   };
-  function seidrOnHello(from, payload) {
+  function seidrOnHello(from, payload, targetedToSelf) {
     if (typeof from !== "number") return;
     var proto = payload && typeof payload.proto === "number" ? payload.proto : 1;
     seidrPeers[from] = { at: Date.now(), ver: payload && (payload.ver || payload.v), proto };
+    if (payload && Object.prototype.hasOwnProperty.call(payload, "h")) {
+      seidrHeightApplyWire(from, payload.h);
+    }
+    if (targetedToSelf && payload && Object.prototype.hasOwnProperty.call(payload, "setH")) {
+      try {
+        seidrHeightAcceptSetFrom(from, payload.setH);
+      } catch (eSet) {
+      }
+    }
     var want = payload && (payload.want != null ? payload.want : payload.reply);
     if (want) {
       seidrHello(false, from);
@@ -23285,6 +24648,12 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
     if (typeof source !== "number") source = typeof data.Sender === "number" ? data.Sender : null;
     if (typeof source !== "number" || typeof target2 !== "number") return;
     Seidr.setHubs(Seidr.applyNamed(Seidr.getHubs(), source, target2, name));
+    if (typeof Seidr.facePositionOnActivity === "function") {
+      try {
+        Seidr.facePositionOnActivity(source, target2, name);
+      } catch (eFace) {
+      }
+    }
     seidrReconcileGrace();
   }
   function seidrPayload(data) {
@@ -23337,7 +24706,15 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
   function seidrDecodeV2(arr) {
     if (!Array.isArray(arr) || typeof arr[0] !== "number") return null;
     if (arr[0] === 0) {
-      return { kind: "hello", payload: { t: "hello", ver: arr[2], proto: typeof arr[1] === "number" ? arr[1] : 2, want: !!arr[3] } };
+      var helloPayload = {
+        t: "hello",
+        ver: arr[2],
+        proto: typeof arr[1] === "number" ? arr[1] : 2,
+        want: !!arr[3]
+      };
+      if (typeof arr[4] === "number" && isFinite(arr[4])) helloPayload.h = arr[4];
+      if (typeof arr[5] === "number" && isFinite(arr[5])) helloPayload.setH = arr[5];
+      return { kind: "hello", payload: helloPayload };
     }
     if (arr[0] === 1) {
       var hub = seidrMember(arr[1]);
@@ -23370,8 +24747,8 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
     }
     return null;
   }
-  function seidrDispatch(from, kind, payload, draw) {
-    if (kind === "hello") seidrOnHello(from, payload);
+  function seidrDispatch(from, kind, payload, draw, targetedToSelf) {
+    if (kind === "hello") seidrOnHello(from, payload, targetedToSelf);
     else if (kind === "state") {
       seidrOnState(payload, from);
       if (draw) seidrOnDrawSync(from, draw);
@@ -23390,6 +24767,8 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
     Seidr.hello = function(reply, target2) {
       seidrHello(reply, target2);
     };
+    Seidr.publishHeightHello = seidrPublishHeightHello;
+    Seidr.requestHeightOn = seidrRequestHeightOn;
     Seidr.syncRequest = function(target2) {
       seidrSyncRequest(target2);
     };
@@ -23410,13 +24789,14 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
       try {
         if (data && data.Type === "Hidden" && data.Content === Seidr.HIDDEN) {
           var from = typeof data.Sender === "number" ? data.Sender : null;
+          var targetedToSelf = !!(typeof Player !== "undefined" && Player && typeof Player.MemberNumber === "number" && (data.Target === Player.MemberNumber || typeof data.Target !== "number"));
           var s2 = seidrMyProto() >= 2 ? Seidr.dictValue(data.Dictionary, "S") : null;
           if (s2) {
             var dec = seidrDecodeV2(s2);
-            if (dec) seidrDispatch(from, dec.kind, dec.payload, dec.draw);
+            if (dec) seidrDispatch(from, dec.kind, dec.payload, dec.draw, targetedToSelf);
           } else {
             var payload = seidrPayload(data);
-            if (payload && typeof payload.t === "string") seidrDispatch(from, payload.t, payload);
+            if (payload && typeof payload.t === "string") seidrDispatch(from, payload.t, payload, void 0, targetedToSelf);
           }
         } else if (data && data.Type === "Hidden") {
           seidrYieldOnEchoSync(data);
@@ -23459,6 +24839,7 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
         var left = data && typeof data.SourceMemberNumber === "number" ? data.SourceMemberNumber : null;
         if (left != null) delete seidrPeers[left];
         if (left != null && seidrNatural) delete seidrNatural[left];
+        if (left != null) seidrHeightClearMember(left);
         if (left != null) seidrStartGrace(left);
         seidrPruneRoom();
       } catch (e) {
@@ -23478,6 +24859,7 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
       seidrPeers = {};
       seidrLastBroadcast = {};
       Seidr.setHubs({});
+      seidrHeightClearAll();
       if (typeof Seidr.clearDrawSyncOverlays === "function") {
         try {
           Seidr.clearDrawSyncOverlays();
@@ -26054,7 +27436,7 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
       const node = document.getElementById(id);
       if (node && node.parentNode) node.parentNode.removeChild(node);
     });
-    ["seidr-rm-root", "seidr-fw-root", "seidr-settings-root", "seidr-cmd-ac", "seidr-tour", "seidr-pose-btn", "seidr-pose-panel", "seidr-radial-editor"].forEach(function(id) {
+    ["seidr-rm-root", "seidr-fw-root", "seidr-settings-root", "seidr-cmd-ac", "seidr-tour", "seidr-pose-btn", "seidr-pose-invert-btn", "seidr-pose-panel", "seidr-radial-editor"].forEach(function(id) {
       const node = document.getElementById(id);
       if (node && node.parentNode) node.parentNode.removeChild(node);
     });
@@ -26115,7 +27497,7 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
       }, 500);
     }, 4e3);
   }
-  function installHooks() {
+  function installHooks2() {
     Seidr.registerBcModSdk();
     Seidr.installActivities();
     installRadialStyles();
@@ -26153,6 +27535,13 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
         Seidr.installPoses();
       } catch (e) {
         console.warn("[Seidr] Poses", e);
+      }
+    }
+    if (typeof Seidr.installFacePosition === "function") {
+      try {
+        Seidr.installFacePosition();
+      } catch (eFace) {
+        console.warn("[Seidr] Face position", eFace);
       }
     }
     if (typeof Seidr.installAnimations === "function") {
@@ -26217,7 +27606,7 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
     if (!ready()) return;
     Seidr._booted = true;
     injectStyle();
-    installHooks();
+    installHooks2();
     if (typeof ServerPlayerIsInChatRoom === "function" && ServerPlayerIsInChatRoom() && typeof Seidr.hello === "function") {
       try {
         Seidr.hello(true);

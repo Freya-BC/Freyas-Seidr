@@ -28,6 +28,8 @@ Use holds when you want a visible paired pose with another Seidr player in the s
 | **Cuddle Into** | **You** cuddle into the target (they become the hub). Does **not** clear their left/right. |
 | **Remove Left / Right / Cuddle** | Clears that person from **your** corresponding slot (hub only). |
 | **Leave** | You step out of **someone else’s** hold on you. |
+| **Position over the face** | On the other person’s **Head**: cuddle into them, kneel spread, hogtie and invert them onto the floor, open their mouth with tongue out, and set your height so you sit on their face. Both need Seidr, and neither can already be in a cuddle. |
+| **Get up from Face** | Same Head slot, while you are cuddled into them and they are still Hogtied with Suspension. Ends that cuddle, resets both heights, removes Suspension, and restores the previous mouth. Kneeling Spread and Hogtied stay. |
 
 ### Slot rules
 

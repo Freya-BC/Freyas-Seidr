@@ -1,5 +1,7 @@
-/** Dialog pose picker — other characters only */
+/** Dialog pose picker — self and other players */
 import { Seidr } from "../seidr";
+import { seidrHeightClearAll, seidrInstallHeight } from "./height";
+import "./invertRoom";
 import {
 	seidrPoseAfterDialogMenubar,
 	seidrPoseDestroyUi,
@@ -28,6 +30,8 @@ export function seidrInstallPoses(): void {
 	if (installed) return;
 	installed = true;
 
+	seidrInstallHeight();
+
 	// Drawing.js: when CurrentCharacter != null, DialogDraw runs every frame (screen stays ChatRoom).
 	// Draw inside this frame so HoveringText queues before DrawProcessHoverElements.
 	Seidr.tryHook("DialogDraw", "DialogDraw", 5, drawAfter);
@@ -35,6 +39,9 @@ export function seidrInstallPoses(): void {
 	Seidr.tryHook("seidrPoseCharacterSetCurrent", "CharacterSetCurrent", 5, tickAfter);
 	Seidr.tryHook("seidrPoseDialogChangeMode", "DialogChangeMode", 5, tickAfter);
 	Seidr.tryHook("seidrPoseDialogChangeFocus", "DialogChangeFocusToGroup", 5, tickAfter);
+	// Self Expression/Pose/Saved/Owner tabs keep DialogMenuMode "dialog"; remount Positions.
+	Seidr.tryHook("seidrPoseSelfMenuNext", "DialogFindNextSubMenu", 5, tickAfter);
+	Seidr.tryHook("seidrPoseSelfMenuFind", "DialogFindSubMenu", 5, tickAfter);
 
 	Seidr.tryHook("seidrPoseDialogMenuClick", "DialogMenuButtonClick", 5, function (
 		args: unknown[],
@@ -66,5 +73,8 @@ export function seidrInstallPoses(): void {
 }
 
 Seidr.installPoses = seidrInstallPoses;
-Seidr.poseDestroyUi = seidrPoseDestroyUi;
+Seidr.poseDestroyUi = function () {
+	try { seidrPoseDestroyUi(); } catch (e) { /* ignore */ }
+	try { seidrHeightClearAll(); } catch (e2) { /* ignore */ }
+};
 Seidr.poseDialogTick = seidrPoseDialogTick;

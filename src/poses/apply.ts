@@ -1,5 +1,10 @@
-/** Apply Club poses on another character (Dialog picker + /poses other-path). */
-import { seidrPoseAvailable, seidrPoseLabel } from "../actions/model";
+/** Apply Club poses on self or another character (Dialog picker + /poses). */
+import {
+	SEIDR_POSE_HOGTIED_SUSPENSION,
+	SEIDR_POSE_SUSPEND,
+	seidrPoseAvailable,
+	seidrPoseLabel,
+} from "../actions/model";
 import { seidrPublishActionText } from "../chat/actionText";
 import { seidrPoseChatTemplate } from "../commands/poseChat";
 import { seidrCmdError, seidrCmdWarn } from "../commands/warn";
@@ -8,9 +13,12 @@ declare const Player: any;
 declare const ServerChatRoomGetAllowItem: ((actor: any, acted: any) => boolean) | undefined;
 declare const PoseSetActive: ((C: any, pose: string, force?: boolean) => void) | undefined;
 declare const CharacterSetActivePose: ((C: any, pose: string) => void) | undefined;
+declare const PoseRefresh: ((C: any) => void) | undefined;
+declare const CharacterRefresh: ((C: any, push?: boolean, refreshDialog?: boolean) => void) | undefined;
 declare const ChatRoomCharacterUpdate: ((C: any) => void) | undefined;
 declare const ServerPlayerIsInChatRoom: (() => boolean) | undefined;
 declare const ServerSend: ((msg: string, data: unknown) => void) | undefined;
+declare const PoseSetByItems: ((C: any, category: string, poseName: string) => boolean) | undefined;
 
 export function seidrCanPoseTarget(actor: any, acted: any): boolean {
 	if (!actor || !acted) return false;
@@ -26,11 +34,121 @@ export function seidrCanPoseTarget(actor: any, acted: any): boolean {
 	return !!(acted.AllowItem);
 }
 
+function seidrCurrentPoses(C: any): string[] {
+	try {
+		if (C && Array.isArray(C.ActivePose)) {
+			return C.ActivePose.filter(function (p: unknown) { return typeof p === "string" && p; }) as string[];
+		}
+	} catch (e) { /* ignore */ }
+	const out: string[] = [];
+	try {
+		const mapping = C && C.ActivePoseMapping;
+		if (mapping && typeof mapping === "object") {
+			for (const key of Object.keys(mapping)) {
+				const name = mapping[key];
+				if (typeof name === "string" && name) out.push(name);
+			}
+		}
+	} catch (e2) { /* ignore */ }
+	return out;
+}
+
+/** True when Club's Suspension addon is active (`IsInverted`). */
+export function seidrHasSuspension(C: any): boolean {
+	if (!C) return false;
+	try {
+		if (typeof C.IsInverted === "function" && C.IsInverted()) return true;
+	} catch (e) { /* ignore */ }
+	try {
+		if (C.PoseMapping && C.PoseMapping.BodyAddon === "Suspension") return true;
+	} catch (e2) { /* ignore */ }
+	return seidrCurrentPoses(C).indexOf("Suspension") >= 0;
+}
+
+function seidrSuspensionForced(C: any): boolean {
+	if (!C) return false;
+	try {
+		if (typeof PoseSetByItems === "function" && PoseSetByItems(C, "BodyAddon", "Suspension")) return true;
+	} catch (e) { /* ignore */ }
+	return false;
+}
+
+function seidrRefreshPose(C: any): void {
+	try {
+		if (typeof PoseRefresh === "function") PoseRefresh(C);
+		if (typeof CharacterRefresh === "function") CharacterRefresh(C, false);
+	} catch (e) { /* ignore */ }
+}
+
+/**
+ * Write ActivePose, keeping the current body pose. PoseSetActive("Suspension")
+ * drops Hogtied/AllFours because those poses have no AllowMenu.
+ */
+function seidrWriteActivePose(C: any, poses: string[]): void {
+	try {
+		C.ActivePose = poses;
+	} catch (e) { /* ignore */ }
+	seidrRefreshPose(C);
+}
+
+function seidrPosesWithoutSuspension(C: any): string[] {
+	return seidrCurrentPoses(C).filter(function (p) { return p !== "Suspension"; });
+}
+
+/** Stack Club Suspension onto the current pose (including Hogtied / All Fours). */
+export function seidrApplySuspension(C: any): void {
+	if (!C) return;
+	const poses = seidrPosesWithoutSuspension(C);
+	poses.push("Suspension");
+	seidrWriteActivePose(C, poses);
+}
+
+/** Remove Suspension and keep the current body pose. */
+export function seidrClearSuspension(C: any): void {
+	if (!C) return;
+	seidrWriteActivePose(C, seidrPosesWithoutSuspension(C));
+}
+
+export function seidrCanToggleSuspend(C: any, opts?: { aided?: boolean }): boolean {
+	if (!C) return false;
+	if (seidrHasSuspension(C) && seidrSuspensionForced(C)) return false;
+	return seidrPoseAvailable(C, "Suspension", opts);
+}
+
+/** Invert or un-invert the current pose. Returns true if the addon changed. */
+export function seidrToggleSuspend(C: any): boolean {
+	if (!C) return false;
+	if (seidrHasSuspension(C)) {
+		if (seidrSuspensionForced(C)) return false;
+		seidrClearSuspension(C);
+		return !seidrHasSuspension(C);
+	}
+	seidrApplySuspension(C);
+	return seidrHasSuspension(C);
+}
+
+function seidrApplyBodyPose(C: any, pose: string): void {
+	const keepSuspend = seidrHasSuspension(C);
+	try {
+		if (typeof PoseSetActive === "function") {
+			PoseSetActive(C, pose, false);
+		} else if (typeof CharacterSetActivePose === "function") {
+			CharacterSetActivePose(C, pose);
+		}
+	} catch (e) { /* ignore */ }
+	if (keepSuspend) seidrApplySuspension(C);
+}
+
 export function seidrApplyClubPose(C: any, pose: string): void {
 	if (!C || !pose) return;
 	try {
-		if (typeof PoseSetActive === "function") PoseSetActive(C, pose, false);
-		else if (typeof CharacterSetActivePose === "function") CharacterSetActivePose(C, pose);
+		if (pose === SEIDR_POSE_HOGTIED_SUSPENSION) {
+			seidrWriteActivePose(C, ["Hogtied", "Suspension"]);
+		} else if (pose === "Suspension") {
+			seidrApplySuspension(C);
+		} else {
+			seidrApplyBodyPose(C, pose);
+		}
 	} catch (e) { /* ignore */ }
 	seidrSyncPose(C);
 }
@@ -53,39 +171,88 @@ export function seidrSyncPose(C: any): void {
 	} catch (e2) { /* ignore */ }
 }
 
-/**
- * Pose another character (Dialog picker). Returns false if blocked / unavailable.
- */
-export function seidrApplyPoseOnOther(target: any, pose: string): boolean {
-	if (!target || !pose) return false;
-	const self = target === Player
+function seidrIsSelfTarget(target: any): boolean {
+	return target === Player
 		|| (typeof target.MemberNumber === "number"
 			&& typeof Player !== "undefined"
 			&& Player
 			&& target.MemberNumber === Player.MemberNumber);
-	if (self) {
-		seidrCmdWarn("Use Club Pose menu on yourself.");
-		return false;
-	}
+}
+
+function seidrPoseTargetBlocked(target: any, self: boolean): boolean {
+	if (self) return false;
 	try {
 		if (typeof target.IsNpc === "function" && target.IsNpc()) {
-			seidrCmdWarn("Poses only work on other players, not NPCs.");
-			return false;
+			seidrCmdWarn("Poses only work on players, not NPCs.");
+			return true;
 		}
 	} catch (eNpc) { /* ignore */ }
 	if (typeof target.MemberNumber !== "number") {
-		seidrCmdWarn("Poses only work on other players, not NPCs.");
-		return false;
+		seidrCmdWarn("Poses only work on players, not NPCs.");
+		return true;
 	}
 	if (!seidrCanPoseTarget(Player, target)) {
 		seidrCmdError("You cannot change that person's pose right now.");
+		return true;
+	}
+	return false;
+}
+
+/**
+ * Pose the local player or another character (Dialog picker).
+ * Self uses unaided availability and the tiny PoseUpdate sync path.
+ * Returns false if blocked / unavailable.
+ */
+export function seidrApplyPoseOnOther(target: any, pose: string): boolean {
+	if (!target || !pose) return false;
+	const self = seidrIsSelfTarget(target);
+	if (seidrPoseTargetBlocked(target, self)) return false;
+	const aided = { aided: !self };
+	if (pose === SEIDR_POSE_SUSPEND) {
+		if (!seidrCanToggleSuspend(target, aided)) {
+			seidrCmdWarn(
+				self
+					? "Suspend is not available right now."
+					: "Suspend is not available on that person.",
+			);
+			return false;
+		}
+		const wasSuspended = seidrHasSuspension(target);
+		if (!seidrToggleSuspend(target)) {
+			seidrCmdWarn(
+				self
+					? "Suspend is not available right now."
+					: "Suspend is not available on that person.",
+			);
+			return false;
+		}
+		seidrSyncPose(target);
+		seidrPublishActionText(
+			seidrPoseChatTemplate(wasSuspended ? "Unsuspend" : "Suspension", self ? "self" : "other"),
+			Player,
+			target,
+		);
+		return true;
+	}
+	if (!seidrPoseAvailable(target, pose, aided) && pose !== SEIDR_POSE_HOGTIED_SUSPENSION) {
+		seidrCmdWarn(
+			self
+				? "Pose \"" + (seidrPoseLabel(pose) || pose) + "\" is not available right now."
+				: "Pose \"" + (seidrPoseLabel(pose) || pose) + "\" is not available on that person.",
+		);
 		return false;
 	}
-	if (!seidrPoseAvailable(target, pose, { aided: true })) {
-		seidrCmdWarn("Pose \"" + (seidrPoseLabel(pose) || pose) + "\" is not available on that person.");
-		return false;
+	if (pose === SEIDR_POSE_HOGTIED_SUSPENSION) {
+		if (!seidrPoseAvailable(target, "Hogtied", aided) || !seidrPoseAvailable(target, "Suspension", aided)) {
+			seidrCmdWarn(
+				self
+					? "Pose \"" + (seidrPoseLabel(pose) || pose) + "\" is not available right now."
+					: "Pose \"" + (seidrPoseLabel(pose) || pose) + "\" is not available on that person.",
+			);
+			return false;
+		}
 	}
 	seidrApplyClubPose(target, pose);
-	seidrPublishActionText(seidrPoseChatTemplate(pose, "other"), Player, target);
+	seidrPublishActionText(seidrPoseChatTemplate(pose, self ? "self" : "other"), Player, target);
 	return true;
 }

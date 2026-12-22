@@ -1,25 +1,18 @@
 /** Play a Seidr animation clip or wiggle on the local Player */
 import { seidrPublishActionText } from "../chat/actionText";
-import { seidrSyncPose } from "../poses/apply";
+import { seidrApplyClubPose } from "../poses/apply";
 import type { SeidrAnimStep, SeidrAnimation } from "./model";
 import { seidrAnimIsWiggle } from "./model";
 import { seidrFindAnimationById, seidrFindAnimationByName } from "./store";
 import { seidrCancelWiggle, seidrPlayWiggle, seidrPlayWiggleSlots, seidrWiggleIsPlaying } from "./wigglePlay";
 
 declare const Player: any;
-declare const PoseSetActive: any;
-declare const CharacterSetActivePose: any;
 declare const CharacterSetFacialExpression: any;
 
 let playing = false;
 
 function applyPose(C: any, pose: string): void {
-	if (!C || !pose) return;
-	try {
-		if (typeof PoseSetActive === "function") PoseSetActive(C, pose, false);
-		else if (typeof CharacterSetActivePose === "function") CharacterSetActivePose(C, pose);
-	} catch (e) { /* ignore */ }
-	seidrSyncPose(C);
+	seidrApplyClubPose(C, pose);
 }
 
 function applyFace(C: any, step: Extract<SeidrAnimStep, { kind: "face" }>): void {

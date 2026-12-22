@@ -205,7 +205,7 @@ export function seidrRestraintSlots(): { id: string; label: string }[] {
 	});
 }
 
-/** Shared Club pose ids — Actions, /poses AC, Animations editor, Dialog picker. */
+/** Shared Club pose ids — Actions, /poses AC, Animations editor. Dialog picker hides Suspension and adds Suspend. */
 export const SEIDR_ACTION_POSES: { id: string; label: string }[] = [
 	{ id: "BaseUpper", label: "Arms Relaxed" },
 	{ id: "Yoked", label: "Hands Raised" },
@@ -217,9 +217,17 @@ export const SEIDR_ACTION_POSES: { id: string; label: string }[] = [
 	{ id: "LegsClosed", label: "Legs Closed" },
 	{ id: "Kneel", label: "Kneeling" },
 	{ id: "KneelingSpread", label: "Kneeling Spread" },
+	{ id: "Spread", label: "Spread" },
 	{ id: "AllFours", label: "All Fours" },
-	{ id: "Hogtied", label: "Belly" },
+	{ id: "Hogtied", label: "Hogtied" },
+	{ id: "Suspension", label: "Suspension" },
 ];
+
+/** Dialog picker toggle: invert or un-invert the current pose. */
+export const SEIDR_POSE_SUSPEND = "Suspend";
+
+/** Saved Actions/Animations alias for Hogtied + Club Suspension. */
+export const SEIDR_POSE_HOGTIED_SUSPENSION = "HogtiedSuspension";
 
 declare const PoseCanChangeUnaided: ((C: any, pose: string) => boolean) | undefined;
 declare const PoseCanChangeUnaidedStatus: ((C: any, pose: string) => number) | undefined;
@@ -242,6 +250,12 @@ export type SeidrPoseAvailableOpts = {
  */
 export function seidrPoseAvailable(C: any, poseId: string, opts?: SeidrPoseAvailableOpts): boolean {
 	if (!poseId) return false;
+	if (poseId === SEIDR_POSE_HOGTIED_SUSPENSION) {
+		return seidrPoseAvailable(C, "Hogtied", opts) && seidrPoseAvailable(C, "Suspension", opts);
+	}
+	if (poseId === SEIDR_POSE_SUSPEND) {
+		return seidrPoseAvailable(C, "Suspension", opts);
+	}
 	if (!C) return true;
 	const aided = !!(opts && opts.aided);
 	try {
@@ -269,6 +283,8 @@ export function seidrPosesForCharacter(
 }
 
 export function seidrPoseLabel(poseId: string): string {
+	if (poseId === SEIDR_POSE_SUSPEND) return "Suspend";
+	if (poseId === SEIDR_POSE_HOGTIED_SUSPENSION) return "Hogtied Suspension";
 	for (let i = 0; i < SEIDR_ACTION_POSES.length; i++) {
 		if (SEIDR_ACTION_POSES[i].id === poseId) return SEIDR_ACTION_POSES[i].label;
 	}

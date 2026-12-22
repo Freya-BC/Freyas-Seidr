@@ -2,7 +2,7 @@
 import { Seidr } from "../seidr";
 import { seidrPlayAnimation } from "../animations/play";
 import { seidrActionAvailable } from "./conditions";
-import { seidrSyncPose } from "../poses/apply";
+import { seidrApplyClubPose } from "../poses/apply";
 import {
 	SEIDR_ACTION_SOUNDS,
 	seidrActionActivityName,
@@ -337,12 +337,7 @@ export function seidrSyncUserActions() {
 }
 
 function applyPose(C: any, pose: string) {
-	if (!C || !pose) return;
-	try {
-		if (typeof PoseSetActive === "function") PoseSetActive(C, pose as any, false);
-		else if (typeof CharacterSetActivePose === "function") CharacterSetActivePose(C, pose as any);
-	} catch (e) { /* ignore */ }
-	seidrSyncPose(C);
+	seidrApplyClubPose(C, pose);
 }
 
 function canPoseTarget(actor: any, acted: any): boolean {

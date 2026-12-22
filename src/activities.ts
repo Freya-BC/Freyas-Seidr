@@ -125,6 +125,19 @@ function seidrMergeIntimateActivities() {
 	});
 }
 
+function seidrMergeFaceActivities() {
+	if (typeof Seidr.facePositionActivities !== "function") return;
+	var seen: Record<string, boolean> = {};
+	SEIDR_ACTIVITIES.forEach(function (act) {
+		if (act && act.name) seen[act.name] = true;
+	});
+	Seidr.facePositionActivities().forEach(function (act: any) {
+		if (!act || !act.name || seen[act.name]) return;
+		seen[act.name] = true;
+		SEIDR_ACTIVITIES.push(act);
+	});
+}
+
 function seidrSvg(body) {
 	var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">' + body + "</svg>";
 	return "data:image/svg+xml," + encodeURIComponent(svg);
@@ -209,6 +222,7 @@ function seidrWriteLabels(cache) {
 	SEIDR_ACTIVITIES.forEach(function (act) {
 		if (act.undress) return;
 		if (act.intimate) return;
+		if (act.face) return;
 		cache.cache["Activity" + act.name] = act.label;
 		seidrActZones(act).forEach(function (group) {
 			cache.cache["Label-ChatOther-" + group + "-" + act.name] = act.label;
@@ -223,6 +237,9 @@ function seidrWriteLabels(cache) {
 	}
 	if (typeof Seidr.intimateWriteLabels === "function") {
 		Seidr.intimateWriteLabels(cache);
+	}
+	if (typeof Seidr.facePositionWriteLabels === "function") {
+		Seidr.facePositionWriteLabels(cache);
 	}
 }
 
@@ -266,6 +283,7 @@ function seidrRegisterActivities() {
 	if (typeof ActivityFemale3DCG === "undefined" || !Array.isArray(ActivityFemale3DCG)) return;
 	seidrMergeUndressActivities();
 	seidrMergeIntimateActivities();
+	seidrMergeFaceActivities();
 	SEIDR_ACTIVITIES.forEach(function (act) {
 		var existing = null;
 		for (var i = 0; i < ActivityFemale3DCG.length; i++) {
@@ -394,7 +412,7 @@ function seidrCanRemoveSlot(acting, acted, slot) {
 function seidrApplyNamed(hubs, source, target, name) {
 	var act = seidrActivityByName(name);
 	if (!act || typeof source !== "number" || typeof target !== "number") return hubs;
-	if (act.undress || act.intimate) return hubs;
+	if (act.undress || act.intimate || act.face) return hubs;
 	if (act.joinSlot) return SeidrState.applySlot(hubs, target, act.joinSlot, source);
 	if (act.slot) return SeidrState.applySlot(hubs, source, act.slot, target);
 	if (act.removeSlot) return SeidrState.clearSlot(hubs, source, act.removeSlot);
@@ -453,6 +471,13 @@ function seidrDialogForContent(content) {
 	if (act.intimate && typeof Seidr.intimateDefaultChat === "function") {
 		return Seidr.intimateDefaultChat(act);
 	}
+	if (act.face && typeof Seidr.facePositionConsumePending === "function") {
+		var facePending = Seidr.facePositionConsumePending(act.name);
+		if (facePending) return facePending;
+	}
+	if (act.face && typeof Seidr.facePositionDefaultChat === "function") {
+		return Seidr.facePositionDefaultChat(act);
+	}
 	if (match[1] === "ChatSelf") return act.chatSelf || act.chat;
 	return act.chat;
 }
@@ -510,7 +535,7 @@ function seidrBadgeActivityButtons() {
 		button.classList.remove("seidr-slot-active");
 		button.removeAttribute("data-seidr-state");
 		var act = seidrActivityByName(name);
-		if (!act || act.undress || act.intimate) continue;
+		if (!act || act.undress || act.intimate || act.face) continue;
 		var letter = "";
 		var tip = "";
 		var active = false;
@@ -610,6 +635,9 @@ function seidrInstallLateActivityUiHooks() {
 					} catch (eP) { /* ignore */ }
 				}
 			}
+			if (!image && typeof Seidr.facePositionButtonImage === "function") {
+				image = Seidr.facePositionButtonImage(actName) || "";
+			}
 			if (!image) image = seidrButtonImage(actName);
 			args[4] = Object.assign({}, args[4] || {}, { image: image });
 		}
@@ -693,6 +721,15 @@ function seidrInstallActivityHooks() {
 				console.warn("[Seidr] intimate prep", eIntPrep);
 			}
 		}
+		if (act && act.face && actor && typeof actor.IsPlayer === "function" && actor.IsPlayer()) {
+			try {
+				if (typeof Seidr.facePositionPrepareChat === "function") {
+					Seidr.facePositionPrepareChat(act);
+				}
+			} catch (eFacePrep) {
+				console.warn("[Seidr] face prep", eFacePrep);
+			}
+		}
 		if (act && act.undress && actor && typeof actor.IsPlayer === "function" && actor.IsPlayer()) {
 			try {
 				if (typeof Seidr.undressPrepareChat === "function") {
@@ -750,6 +787,7 @@ function seidrInstallActivityHooks() {
 Seidr.installActivities = function () {
 	seidrMergeUndressActivities();
 	seidrMergeIntimateActivities();
+	seidrMergeFaceActivities();
 	seidrRegisterActivities();
 	seidrEnsureLabels();
 	seidrInstallActivityHooks();

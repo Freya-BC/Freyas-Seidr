@@ -217,7 +217,8 @@ function sanitizePoseStep(raw: unknown): SeidrAnimPoseStep | null {
 	if (!raw || typeof raw !== "object") return null;
 	const d = raw as Partial<SeidrAnimPoseStep>;
 	if (d.kind !== "pose") return null;
-	const pose = POSE_IDS.indexOf(String(d.pose || "")) >= 0 ? String(d.pose) : "Kneel";
+	const rawPose = String(d.pose || "");
+	const pose = rawPose === "HogtiedSuspension" || POSE_IDS.indexOf(rawPose) >= 0 ? rawPose : "Kneel";
 	return { kind: "pose", pose: pose, wait: clampWait(d.wait) };
 }
 
