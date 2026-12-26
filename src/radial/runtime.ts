@@ -2,7 +2,7 @@ import { Seidr } from "../seidr";
 import { radialIcon, radialPngIcon } from "./icons";
 import { seidrGetSettings } from "../settings/storage";
 import { seidrOpenSettings } from "../settings/shell";
-import { type RadialEntry } from "./model";
+import { radialSlotFilled, radialVisibleWheelIndices, type RadialConfig, type RadialEntry, type RadialSlot } from "./model";
 import { seidrAllowAct } from "../room";
 import { buildRadialTab } from "./editor";
 
@@ -129,13 +129,34 @@ export function wedge(i: number, count: number): string {
  return `M ${p(195,start)} A 195,195 0 ${angle>Math.PI?1:0} 1 ${p(195,end)} L ${p(65,end)} A 65,65 0 ${angle>Math.PI?1:0} 0 ${p(65,start)} Z`;
 }
 function el<K extends keyof HTMLElementTagNameMap>(name: K, cls: string, text?: string): HTMLElementTagNameMap[K] { const n=document.createElement(name); n.className=cls; if(text != null)n.textContent=text; return n; }
+function radialTargetIsSelf(character: any): boolean {
+ if (!character || typeof Player === "undefined" || !Player) return false;
+ return character === Player || character.MemberNumber === Player.MemberNumber;
+}
+export function radialVisibleWheels(config: RadialConfig, character: any): number[] {
+ return radialVisibleWheelIndices(config, radialTargetIsSelf(character));
+}
+function clampVisibleWheel(config: RadialConfig, character: any, index: number): number {
+ const visible = radialVisibleWheels(config, character);
+ if (!visible.length) return 0;
+ if (visible.includes(index)) return index;
+ return visible[0];
+}
+function stepVisibleWheel(config: RadialConfig, character: any, index: number, delta: number): number {
+ const visible = radialVisibleWheels(config, character);
+ if (!visible.length) return 0;
+ const pos = visible.indexOf(clampVisibleWheel(config, character, index));
+ return visible[(pos + delta + visible.length) % visible.length];
+}
 function render() {
  const root=document.getElementById("seidr-radial-root"); if (!root || !target) return;
  root.replaceChildren();
- const config=seidrGetSettings().radial; wheel=Math.max(0,Math.min(wheel,config.wheels.length-1));
+ const config=seidrGetSettings().radial;
+ const visible = radialVisibleWheels(config, target);
+ wheel = clampVisibleWheel(config, target, Math.max(0, Math.min(wheel, config.wheels.length-1)));
  if (!submenu) saveLastWheel(wheel);
  root.style.setProperty("--sr-opacity", String(1-config.transparency/100));
- const entries: RadialEntry[] = submenu ? holds.map(name=>({name,group:"ItemTorso",label:radialLabel(name,"ItemTorso")})).filter(e=>!!radialAllowed(e,target).item) : config.wheels[wheel];
+ const entries: RadialSlot[] = submenu ? holds.map(name=>({name,group:"ItemTorso",label:radialLabel(name,"ItemTorso")})).filter(e=>!!radialAllowed(e,target).item) : (visible.length ? (config.wheels[wheel] || []) : []);
  const info=el("div","sr-tooltip visible"); info.setAttribute("role","status");
  const targetName = String(target.Nickname || target.Name || "Character");
  const showInfo = (message?: string) => { info.textContent = message ? `${targetName} · ${message}` : targetName; };
@@ -149,8 +170,13 @@ function render() {
  const disk=el("div","sr-disk"); root.appendChild(disk);
  const svg=document.createElementNS("http://www.w3.org/2000/svg","svg"); svg.setAttribute("viewBox","0 0 400 400"); svg.setAttribute("aria-hidden","true"); disk.appendChild(svg);
  entries.forEach((entry,i)=>{
+  const path=document.createElementNS("http://www.w3.org/2000/svg","path"); path.setAttribute("d",wedge(i,entries.length));
+  if (!radialSlotFilled(entry)) {
+   path.setAttribute("class","sr-slice disabled"); svg.appendChild(path);
+   return;
+  }
   const result=entry.name === "__cuddle" ? {} : radialAllowed(entry,target);
-  const path=document.createElementNS("http://www.w3.org/2000/svg","path"); path.setAttribute("d",wedge(i,entries.length)); path.setAttribute("class",result.reason?"sr-slice disabled":"sr-slice"); svg.appendChild(path);
+  path.setAttribute("class",result.reason?"sr-slice disabled":"sr-slice"); svg.appendChild(path);
   const angle=-Math.PI/2+i*2*Math.PI/entries.length, x=50+32*Math.cos(angle), y=50+32*Math.sin(angle);
   const button=el("button","sr-action"); const icon=el("span","sr-icon"); icon.appendChild(radialIcon(entry)); button.append(icon,el("span","sr-segment-label",entry.label)); button.type="button"; button.style.left=x+"%"; button.style.top=y+"%"; button.title=result.reason || entry.label; button.setAttribute("aria-label",entry.label+(result.reason?": "+result.reason:"")); if(result.reason) button.setAttribute("aria-disabled","true");
   const highlight=(on:boolean)=>{path.classList.toggle("active",on);};
@@ -160,13 +186,16 @@ function render() {
   const tip=document.createElementNS("http://www.w3.org/2000/svg","title"); tip.textContent=result.reason || entry.label; path.appendChild(tip);
   disk.appendChild(button);
  });
- if(!entries.length) showInfo(submenu ? "No valid hold actions" : "No actions on this wheel");
+ if(!entries.some(radialSlotFilled)) showInfo(submenu ? "No valid hold actions" : (visible.length ? "No actions on this wheel" : "No wheels for this character"));
  const hub=el("div","sr-hub"); const controls=el("div","sr-controls"); hub.appendChild(controls);
  const add=(label:string, description:string, fn:()=>void)=>{const b=el("button",description === "Close" ? "sr-close" : "sr-arrow",label);b.type="button";b.title=description;b.setAttribute("aria-label",description);b.onclick=fn;controls.appendChild(b);};
- if(submenu) add("←","Back",()=>{submenu=false;render();}); else add("←","Previous wheel",()=>{wheel=(wheel+config.wheels.length-1)%config.wheels.length;render();});
+ if(submenu) add("←","Back",()=>{submenu=false;render();}); else add("←","Previous wheel",()=>{wheel=stepVisibleWheel(config,target,wheel,-1);render();});
  add("×","Close",close);
- if(!submenu) add("→","Next wheel",()=>{wheel=(wheel+1)%config.wheels.length;render();});
- if(!submenu) hub.appendChild(el("small","",`${wheel+1} / ${config.wheels.length}`)); disk.appendChild(hub);
+ if(!submenu) add("→","Next wheel",()=>{wheel=stepVisibleWheel(config,target,wheel,1);render();});
+ if(!submenu) {
+  const pos = visible.indexOf(wheel);
+  hub.appendChild(el("small","", visible.length && pos >= 0 ? `${pos+1} / ${visible.length}` : "0 / 0"));
+ } disk.appendChild(hub);
 }
 function openFromClick(e: MouseEvent): boolean {
  if (CurrentScreen !== "ChatRoom" || !seidrGetSettings().radial.enabled || !(e.target instanceof HTMLCanvasElement) || e.target.id !== "MainCanvas") return false;
@@ -194,7 +223,10 @@ function openFromClick(e: MouseEvent): boolean {
 function openWheel(character: any, clientX: number, clientY: number, inMap: boolean) {
  const mode = radialViewMode();
  if (!mode || (inMap && mode !== "map") || (!inMap && mode !== "character")) return;
- close(); target=character; map=inMap; wheel=seidrGetSettings().radial.reopenLastWheel ? readLastWheel() : 0; submenu=false;
+ close(); target=character; map=inMap;
+ const opened = seidrGetSettings().radial;
+ wheel = clampVisibleWheel(opened, character, opened.reopenLastWheel ? readLastWheel() : 0);
+ submenu=false;
  if (map && typeof ChatRoomMapViewKeysPressed === "object" && ChatRoomMapViewKeysPressed) {
   for (const direction of ["North", "South", "East", "West"]) ChatRoomMapViewKeysPressed[direction] = false;
  }
@@ -330,7 +362,7 @@ export function installRadial() {
   if (submenu || (!map && (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || (active instanceof HTMLElement && active.isContentEditable)))) return;
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
    const cfg = seidrGetSettings().radial;
-   wheel = (wheel + (e.key === "ArrowRight" ? 1 : -1) + cfg.wheels.length) % cfg.wheels.length;
+   wheel = stepVisibleWheel(cfg, target, wheel, e.key === "ArrowRight" ? 1 : -1);
    render(); e.preventDefault(); e.stopPropagation();
   }
  }, {capture:true,signal});

@@ -1,5 +1,6 @@
 import { seidrGetSettings, seidrSaveSettings } from "../settings/storage";
-import { normalizeRadial, type RadialEntry } from "./model";
+import { normalizeRadial, radialAudience, radialSlotFilled, type RadialAudience, type RadialEntry, type RadialSlot } from "./model";
+import { radialExportWheel, radialParseWheelImport } from "./io";
 import { radialCatalog, wedge } from "./runtime";
 import { RADIAL_ICON_IDS, radialIcon, radialIconId } from "./icons";
 import { seidrOpenSettings } from "../settings/shell";
@@ -48,7 +49,7 @@ export function buildRadialTab(pane: HTMLElement, openDirectly = false) {
 	}
 
 	let search = "", slot = "";
-	const actions = () => draft.wheels[selected];
+	const actions = (): RadialSlot[] => draft.wheels[selected];
 	const fixed = (index: number) => selected === 0 && index === 0;
 	const refresh = () => render(body ?? pane, !!body);
 	function changeWheel(delta: number) {
@@ -144,6 +145,7 @@ export function buildRadialTab(pane: HTMLElement, openDirectly = false) {
 	function move(from: number, to: number) {
 		if (fixed(from) || fixed(to) || from === to) return;
 		const [entry] = actions().splice(from, 1);
+		if (!radialSlotFilled(entry)) return;
 		actions().splice(to, 0, entry);
 		refresh();
 	}
@@ -228,14 +230,14 @@ export function buildRadialTab(pane: HTMLElement, openDirectly = false) {
 			const entry = entries[i];
 			const path = document.createElementNS(svgNamespace, "path");
 			path.setAttribute("d", wedge(i, count));
-			path.setAttribute("class", entry ? "sr-slice" : "sr-slice sr-slot-empty");
+			path.setAttribute("class", radialSlotFilled(entry) ? "sr-slice" : "sr-slice sr-slot-empty");
 			disc.append(path);
 			const angle = -Math.PI / 2 + i * 2 * Math.PI / count;
 			const x = Math.cos(angle), y = Math.sin(angle);
 			const content = el("div", "sr-segment-content");
 			content.style.left = (50 + 32.5 * x) + "%";
 			content.style.top = (50 + 32.5 * y) + "%";
-			if (entry) {
+			if (radialSlotFilled(entry)) {
 				const icon = fixed(i) ? el("span", "sr-editor-icon") : button("", () => showIcons(icon, entry, i, preview));
 				icon.className = "sr-editor-icon";
 				icon.title = fixed(i) ? "Fixed Hold menu" : "Choose icon for " + entry.label;
@@ -271,7 +273,7 @@ export function buildRadialTab(pane: HTMLElement, openDirectly = false) {
 					}
 				});
 			}
-			if (!entry) continue;
+			if (!radialSlotFilled(entry)) continue;
 			const remove = button("×", () => { entries.splice(i, 1); refresh(); });
 			remove.className = "sr-remove-item";
 			remove.title = "Remove " + entry.label;
@@ -286,6 +288,7 @@ export function buildRadialTab(pane: HTMLElement, openDirectly = false) {
 	function listEditor() {
 		const list = el("div", "sr-editor-list");
 		actions().forEach((entry, i) => {
+			if (!radialSlotFilled(entry)) return;
 			const row = el("div", "sr-editor-row");
 			const label = el("span", "sr-entry-label", entry.label);
 			label.append(el("small", "", fixed(i) ? "Fixed · opens hold options" : entry.group));
@@ -347,6 +350,65 @@ export function buildRadialTab(pane: HTMLElement, openDirectly = false) {
 		return picker;
 	}
 
+	function copyText(text: string): Promise<boolean> {
+		if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+			return navigator.clipboard.writeText(text).then(() => true, () => false);
+		}
+		const area = el("textarea");
+		area.value = text;
+		document.body.append(area);
+		area.select();
+		let ok = false;
+		try { ok = typeof document.execCommand === "function" && document.execCommand("copy"); } catch (_) { ok = false; }
+		area.remove();
+		return Promise.resolve(ok);
+	}
+
+	function applyImportedWheel(raw: string) {
+		if (draft.wheels.length >= 12) {
+			notice = "You already have 12 wheels.";
+			refresh();
+			return;
+		}
+		const parsed = radialParseWheelImport(raw, catalogue);
+		if (!parsed.ok) {
+			notice = "error" in parsed ? parsed.error : "Could not import the wheel.";
+			refresh();
+			return;
+		}
+		draft.wheels.push(parsed.entries);
+		draft.wheelAudience.push(parsed.audience);
+		selected = draft.wheels.length - 1;
+		notice = parsed.skipped
+			? "Imported as a new wheel. " + parsed.skipped + " unavailable action" + (parsed.skipped === 1 ? "" : "s") + " left empty."
+			: "Imported as a new wheel.";
+		refresh();
+	}
+
+	function showImportDialog(host: HTMLElement) {
+		host.querySelector(".sr-import-popup")?.remove();
+		const popup = el("div", "sr-import-popup");
+		popup.setAttribute("role", "dialog");
+		popup.setAttribute("aria-label", "Import wheel");
+		const area = el("textarea");
+		area.placeholder = "Paste a wheel export string";
+		area.setAttribute("aria-label", "Wheel export string");
+		const close = button("Cancel", () => popup.remove());
+		const apply = button("Import", () => { applyImportedWheel(area.value); popup.remove(); });
+		apply.classList.add("sr-save");
+		const actionsRow = el("div", "sr-import-actions");
+		actionsRow.append(close, apply);
+		popup.append(el("strong", "", "Import wheel"), area, actionsRow);
+		popup.onkeydown = e => {
+			if (e.key !== "Escape") return;
+			e.preventDefault();
+			e.stopPropagation();
+			popup.remove();
+		};
+		host.append(popup);
+		area.focus();
+	}
+
 	function render(root: HTMLElement, visual: boolean) {
 		root.replaceChildren();
 		if (!visual) {
@@ -363,9 +425,33 @@ export function buildRadialTab(pane: HTMLElement, openDirectly = false) {
 		const next = button("›", () => changeWheel(1), draft.wheels.length === 1);
 		previous.setAttribute("aria-label", "Previous wheel");
 		next.setAttribute("aria-label", "Next wheel");
-		nav.append(previous, el("strong", "", "Wheel " + (selected + 1) + " of " + draft.wheels.length), next,
-			button("+ New wheel", () => { draft.wheels.push([]); selected = draft.wheels.length - 1; refresh(); }, draft.wheels.length >= 12),
-			button("Delete wheel", () => { draft.wheels.splice(selected, 1); selected--; refresh(); }, selected === 0));
+		const audience = el("select");
+		audience.setAttribute("aria-label", "Wheel audience");
+		audience.append(option("Self only", "self"), option("Others Only", "others"), option("Self and Other", "both"));
+		audience.value = radialAudience(draft.wheelAudience[selected]);
+		audience.onchange = () => { draft.wheelAudience[selected] = radialAudience(audience.value) as RadialAudience; };
+		nav.append(previous, el("strong", "", "Wheel " + (selected + 1) + " of " + draft.wheels.length), next, audience,
+			button("+ New wheel", () => { draft.wheels.push([]); draft.wheelAudience.push("both"); selected = draft.wheels.length - 1; refresh(); }, draft.wheels.length >= 12),
+			button("Delete wheel", () => { draft.wheels.splice(selected, 1); draft.wheelAudience.splice(selected, 1); selected--; refresh(); }, selected === 0),
+			button("Export wheel", () => {
+				try {
+					const packed = radialExportWheel(actions(), radialAudience(draft.wheelAudience[selected]), selected === 0);
+					copyText(packed).then(ok => { notice = ok ? "Wheel copied to the clipboard." : "Could not copy the wheel."; refresh(); });
+				} catch (e) {
+					notice = e instanceof Error ? e.message : "Could not export the wheel.";
+					refresh();
+				}
+			}),
+			button("Import wheel", () => {
+				const host = overlay ?? root;
+				const read = navigator.clipboard && typeof navigator.clipboard.readText === "function"
+					? navigator.clipboard.readText()
+					: Promise.reject();
+				read.then(text => {
+					if (String(text || "").trim().indexOf("SeidrWhl1:") === 0) applyImportedWheel(text);
+					else showImportDialog(host);
+				}, () => showImportDialog(host));
+			}, draft.wheels.length >= 12));
 		const layout = el("div", visual ? "sr-visual-layout" : "");
 		const left = el("div", "sr-visual-left");
 		left.append(visual ? wheelPreview() : listEditor());

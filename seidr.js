@@ -1,4 +1,4 @@
-/* Seidr v2.2.38 — page-context IIFE. Dev gist / Pages / FUSAM sibling. */
+/* Seidr v2.2.42 — page-context IIFE. Dev gist / Pages / FUSAM sibling. */
 (function () {
 	"use strict";
 	if (window.__SeidrPageLoaded) return;
@@ -42,7 +42,7 @@
   window.Seidr = Seidr;
 
   // src/defaults.ts
-  Seidr.VERSION = "2.2.38";
+  Seidr.VERSION = "2.2.42";
   Seidr.FULL_NAME = "Seidr";
   Seidr.PREFIX = "Seidr_";
   Seidr.HIDDEN = "Seidr";
@@ -104,6 +104,7 @@
   Seidr.ANI_LZ_PREFIX = "SeidrAni1:";
   Seidr.RXN_LZ_PREFIX = "SeidrRxn1:";
   Seidr.CMD_LZ_PREFIX = "SeidrCmd1:";
+  Seidr.WHEEL_LZ_PREFIX = "SeidrWhl1:";
 
   // src/state.ts
   var SLOTS = ["left", "right", "cuddle"];
@@ -1550,8 +1551,33 @@
 
   // src/radial/model.ts
   var CUDDLE = { name: "__cuddle", group: "ItemArms", label: "Hold" };
+  function radialAudience(value) {
+    return value === "self" || value === "others" ? value : "both";
+  }
+  function radialWheelVisible(audience, self) {
+    return audience === "both" || (self ? audience === "self" : audience === "others");
+  }
+  function radialVisibleWheelIndices(config, self) {
+    const wheels = Array.isArray(config?.wheels) ? config.wheels : [];
+    const audiences = Array.isArray(config?.wheelAudience) ? config.wheelAudience : [];
+    return wheels.map((_, i) => i).filter((i) => radialWheelVisible(radialAudience(audiences[i]), self));
+  }
+  function radialSlotFilled(slot) {
+    return !!slot && typeof slot.name === "string" && typeof slot.group === "string";
+  }
+  function radialTrimSlots(slots) {
+    const next = slots.slice(0, 8);
+    while (next.length && !radialSlotFilled(next[next.length - 1])) next.pop();
+    return next;
+  }
+  function radialNormalizeSlot(entry) {
+    if (!entry || typeof entry !== "object") return null;
+    const raw = entry;
+    if (typeof raw.name !== "string" || typeof raw.group !== "string" || raw.name === "__cuddle") return null;
+    return { name: raw.name.slice(0, 120), group: raw.group.slice(0, 80), label: String(raw.label || raw.name).slice(0, 100), ...typeof raw.icon === "string" ? { icon: raw.icon.slice(0, 40) } : {} };
+  }
   function radialDefaults() {
-    return { enabled: true, transparency: 20, trigger: "right", modifier: "Shift", reopenLastWheel: false, replaceClubMenu: false, wheels: [
+    const wheels = [
       [
         CUDDLE,
         { name: "Pet", group: "ItemHead", label: "Pet Head", icon: "png-pet-head" },
@@ -1581,20 +1607,22 @@
         { name: "Caress", group: "ItemVulva", label: "Caress Pussy", icon: "png-flower-caress" },
         { name: "MasturbateHand", group: "ItemVulva", label: "Masturbate Pussy", icon: "png-flower-motion" }
       ]
-    ] };
+    ];
+    return { enabled: true, transparency: 20, trigger: "right", modifier: "Shift", reopenLastWheel: false, replaceClubMenu: false, wheels, wheelAudience: wheels.map(() => "both") };
   }
   function normalizeRadial(raw) {
     if (!raw || typeof raw !== "object" || !Array.isArray(raw.wheels)) return radialDefaults();
     const data = raw;
-    const wheels = data.wheels.slice(0, 12).map((wheel2) => Array.isArray(wheel2) ? wheel2.slice(0, 8).flatMap((entry) => {
-      if (!entry || typeof entry.name !== "string" || typeof entry.group !== "string" || entry.name === "__cuddle") return [];
-      return [{ name: entry.name.slice(0, 120), group: entry.group.slice(0, 80), label: String(entry.label || entry.name).slice(0, 100), ...typeof entry.icon === "string" ? { icon: entry.icon.slice(0, 40) } : {} }];
-    }) : []);
+    const wheels = data.wheels.slice(0, 12).map((wheel2) => Array.isArray(wheel2) ? radialTrimSlots(wheel2.slice(0, 8).map(radialNormalizeSlot)) : []);
     if (!wheels.length) wheels.push([]);
-    wheels[0] = [CUDDLE, ...wheels[0].slice(0, 7)];
+    const rawFirst = Array.isArray(data.wheels[0]) ? data.wheels[0] : [];
+    const firstRest = rawFirst[0] && rawFirst[0].name === "__cuddle" ? wheels[0].slice(1) : wheels[0];
+    wheels[0] = [CUDDLE, ...radialTrimSlots(firstRest).slice(0, 7)];
+    const sourceAudience = Array.isArray(data.wheelAudience) ? data.wheelAudience : [];
+    const wheelAudience = wheels.map((_, i) => radialAudience(sourceAudience[i]));
     const trigger = data.trigger === "middle" || data.trigger === "modified-left" ? data.trigger : "right";
     const modifier = ["Shift", "Ctrl", "Alt", "Meta"].includes(data.modifier) ? data.modifier : "Shift";
-    return { enabled: data.enabled !== false, transparency: typeof data.transparency === "number" && Number.isFinite(data.transparency) ? Math.max(0, Math.min(100, data.transparency)) : 20, trigger, modifier, reopenLastWheel: data.reopenLastWheel === true, replaceClubMenu: data.replaceClubMenu === true, wheels };
+    return { enabled: data.enabled !== false, transparency: typeof data.transparency === "number" && Number.isFinite(data.transparency) ? Math.max(0, Math.min(100, data.transparency)) : 20, trigger, modifier, reopenLastWheel: data.reopenLastWheel === true, replaceClubMenu: data.replaceClubMenu === true, wheels, wheelAudience };
   }
 
   // src/animations/model.ts
@@ -4236,12 +4264,52 @@
     } catch (e) {
     }
   }
+  function seidrIsOwnCharacter(C) {
+    if (!C) return false;
+    try {
+      if (typeof C.IsPlayer === "function" && C.IsPlayer()) return true;
+    } catch (e) {
+    }
+    return typeof Player !== "undefined" && !!Player && C === Player;
+  }
+  function seidrBodyPoseForNotify(poses) {
+    for (let i = 0; i < poses.length; i++) {
+      const p = poses[i];
+      if (p && p !== "Suspension" && p !== "BaseUpper") return p;
+    }
+    return poses.indexOf("BaseUpper") >= 0 ? "BaseUpper" : null;
+  }
+  function seidrNotifyPoseEngine(C, poses) {
+    if (!seidrIsOwnCharacter(C) || typeof PoseSetActive !== "function") return;
+    const list = Array.isArray(poses) ? poses.slice() : [];
+    try {
+      if (list.indexOf("Suspension") >= 0) {
+        PoseSetActive(C, "Suspension", false, false);
+      } else {
+        const body = seidrBodyPoseForNotify(list);
+        if (body) {
+          const force = body === "Hogtied" || body === "AllFours";
+          PoseSetActive(C, body, force, false);
+        }
+      }
+    } catch (e) {
+    }
+    try {
+      C.ActivePose = list;
+    } catch (e2) {
+    }
+    seidrRefreshPose(C);
+  }
   function seidrWriteActivePose(C, poses) {
     try {
       C.ActivePose = poses;
     } catch (e) {
     }
     seidrRefreshPose(C);
+  }
+  function seidrCommitActivePose(C, poses) {
+    seidrWriteActivePose(C, poses);
+    seidrNotifyPoseEngine(C, poses);
   }
   function seidrPosesWithoutSuspension(C) {
     return seidrCurrentPoses(C).filter(function(p) {
@@ -4252,11 +4320,11 @@
     if (!C) return;
     const poses = seidrPosesWithoutSuspension(C);
     poses.push("Suspension");
-    seidrWriteActivePose(C, poses);
+    seidrCommitActivePose(C, poses);
   }
   function seidrClearSuspension(C) {
     if (!C) return;
-    seidrWriteActivePose(C, seidrPosesWithoutSuspension(C));
+    seidrCommitActivePose(C, seidrPosesWithoutSuspension(C));
   }
   function seidrCanToggleSuspend(C, opts4) {
     if (!C) return false;
@@ -4289,7 +4357,7 @@
     if (!C || !pose) return;
     try {
       if (pose === SEIDR_POSE_HOGTIED_SUSPENSION) {
-        seidrWriteActivePose(C, ["Hogtied", "Suspension"]);
+        seidrCommitActivePose(C, ["Hogtied", "Suspension"]);
       } else if (pose === "Suspension") {
         seidrApplySuspension(C);
       } else {
@@ -17111,6 +17179,42 @@
     el3.textContent = seidrSettingsCss();
   }
 
+  // src/radial/io.ts
+  function wheelPrefix() {
+    return Seidr.WHEEL_LZ_PREFIX || "SeidrWhl1:";
+  }
+  function catalogueKeys(catalogue) {
+    return new Set(catalogue.map((entry) => entry.name + "\0" + entry.group));
+  }
+  function radialExportWheel(entries, audience, skipHold = false) {
+    const slots = (skipHold ? entries.slice(1) : entries).slice(0, skipHold ? 7 : 8).map((slot) => slot && slot.name !== "__cuddle" ? slot : null);
+    return seidrLzPack(wheelPrefix(), { v: 1, kind: "SeidrWheel", audience: radialAudience(audience), entries: radialTrimSlots(slots) });
+  }
+  function radialFilterImportedSlots(entries, catalogue) {
+    const keys = catalogueKeys(catalogue);
+    let skipped = 0;
+    const filtered = entries.slice(0, 8).map((slot) => {
+      if (!radialNormalizeSlot(slot)) return null;
+      const entry = radialNormalizeSlot(slot);
+      if (!keys.has(entry.name + "\0" + entry.group)) {
+        skipped++;
+        return null;
+      }
+      return entry;
+    });
+    return { entries: radialTrimSlots(filtered), skipped };
+  }
+  function radialParseWheelImport(raw, catalogue) {
+    const unpacked = seidrLzUnpack(raw, wheelPrefix());
+    if ("error" in unpacked) return { ok: false, error: unpacked.error };
+    const data = unpacked.data;
+    if (data.kind && data.kind !== "SeidrWheel") return { ok: false, error: "Not a Seidr wheel export" };
+    if (!Array.isArray(data.entries)) return { ok: false, error: "Wheel export has no actions" };
+    const slots = data.entries.slice(0, 8).map(radialNormalizeSlot);
+    const filtered = radialFilterImportedSlots(slots, catalogue);
+    return { ok: true, audience: radialAudience(data.audience), entries: filtered.entries, skipped: filtered.skipped };
+  }
+
   // src/radial/editor.ts
   var svgNamespace = "http://www.w3.org/2000/svg";
   function el(tag, cls = "", text = "") {
@@ -17244,6 +17348,7 @@
     function move(from, to) {
       if (fixed(from) || fixed(to) || from === to) return;
       const [entry] = actions().splice(from, 1);
+      if (!radialSlotFilled(entry)) return;
       actions().splice(to, 0, entry);
       refresh();
     }
@@ -17329,14 +17434,14 @@
         const entry = entries[i];
         const path = document.createElementNS(svgNamespace, "path");
         path.setAttribute("d", wedge(i, count));
-        path.setAttribute("class", entry ? "sr-slice" : "sr-slice sr-slot-empty");
+        path.setAttribute("class", radialSlotFilled(entry) ? "sr-slice" : "sr-slice sr-slot-empty");
         disc.append(path);
         const angle = -Math.PI / 2 + i * 2 * Math.PI / count;
         const x = Math.cos(angle), y = Math.sin(angle);
         const content = el("div", "sr-segment-content");
         content.style.left = 50 + 32.5 * x + "%";
         content.style.top = 50 + 32.5 * y + "%";
-        if (entry) {
+        if (radialSlotFilled(entry)) {
           const icon = fixed(i) ? el("span", "sr-editor-icon") : button("", () => showIcons(icon, entry, i, preview));
           icon.className = "sr-editor-icon";
           icon.title = fixed(i) ? "Fixed Hold menu" : "Choose icon for " + entry.label;
@@ -17372,7 +17477,7 @@
             }
           });
         }
-        if (!entry) continue;
+        if (!radialSlotFilled(entry)) continue;
         const remove = button("\xD7", () => {
           entries.splice(i, 1);
           refresh();
@@ -17389,6 +17494,7 @@
     function listEditor() {
       const list = el("div", "sr-editor-list");
       actions().forEach((entry, i) => {
+        if (!radialSlotFilled(entry)) return;
         const row = el("div", "sr-editor-row");
         const label = el("span", "sr-entry-label", entry.label);
         label.append(el("small", "", fixed(i) ? "Fixed \xB7 opens hold options" : entry.group));
@@ -17472,6 +17578,67 @@
       populate();
       return picker;
     }
+    function copyText(text) {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        return navigator.clipboard.writeText(text).then(() => true, () => false);
+      }
+      const area = el("textarea");
+      area.value = text;
+      document.body.append(area);
+      area.select();
+      let ok = false;
+      try {
+        ok = typeof document.execCommand === "function" && document.execCommand("copy");
+      } catch (_) {
+        ok = false;
+      }
+      area.remove();
+      return Promise.resolve(ok);
+    }
+    function applyImportedWheel(raw) {
+      if (draft4.wheels.length >= 12) {
+        notice = "You already have 12 wheels.";
+        refresh();
+        return;
+      }
+      const parsed = radialParseWheelImport(raw, catalogue);
+      if (!parsed.ok) {
+        notice = "error" in parsed ? parsed.error : "Could not import the wheel.";
+        refresh();
+        return;
+      }
+      draft4.wheels.push(parsed.entries);
+      draft4.wheelAudience.push(parsed.audience);
+      selected = draft4.wheels.length - 1;
+      notice = parsed.skipped ? "Imported as a new wheel. " + parsed.skipped + " unavailable action" + (parsed.skipped === 1 ? "" : "s") + " left empty." : "Imported as a new wheel.";
+      refresh();
+    }
+    function showImportDialog(host) {
+      host.querySelector(".sr-import-popup")?.remove();
+      const popup = el("div", "sr-import-popup");
+      popup.setAttribute("role", "dialog");
+      popup.setAttribute("aria-label", "Import wheel");
+      const area = el("textarea");
+      area.placeholder = "Paste a wheel export string";
+      area.setAttribute("aria-label", "Wheel export string");
+      const close2 = button("Cancel", () => popup.remove());
+      const apply = button("Import", () => {
+        applyImportedWheel(area.value);
+        popup.remove();
+      });
+      apply.classList.add("sr-save");
+      const actionsRow = el("div", "sr-import-actions");
+      actionsRow.append(close2, apply);
+      popup.append(el("strong", "", "Import wheel"), area, actionsRow);
+      popup.onkeydown = (e) => {
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        popup.remove();
+      };
+      host.append(popup);
+      area.focus();
+    }
     function render3(root4, visual) {
       root4.replaceChildren();
       if (!visual) {
@@ -17490,20 +17657,50 @@
       const next = button("\u203A", () => changeWheel(1), draft4.wheels.length === 1);
       previous.setAttribute("aria-label", "Previous wheel");
       next.setAttribute("aria-label", "Next wheel");
+      const audience = el("select");
+      audience.setAttribute("aria-label", "Wheel audience");
+      audience.append(option("Self only", "self"), option("Others Only", "others"), option("Self and Other", "both"));
+      audience.value = radialAudience(draft4.wheelAudience[selected]);
+      audience.onchange = () => {
+        draft4.wheelAudience[selected] = radialAudience(audience.value);
+      };
       nav.append(
         previous,
         el("strong", "", "Wheel " + (selected + 1) + " of " + draft4.wheels.length),
         next,
+        audience,
         button("+ New wheel", () => {
           draft4.wheels.push([]);
+          draft4.wheelAudience.push("both");
           selected = draft4.wheels.length - 1;
           refresh();
         }, draft4.wheels.length >= 12),
         button("Delete wheel", () => {
           draft4.wheels.splice(selected, 1);
+          draft4.wheelAudience.splice(selected, 1);
           selected--;
           refresh();
-        }, selected === 0)
+        }, selected === 0),
+        button("Export wheel", () => {
+          try {
+            const packed = radialExportWheel(actions(), radialAudience(draft4.wheelAudience[selected]), selected === 0);
+            copyText(packed).then((ok) => {
+              notice = ok ? "Wheel copied to the clipboard." : "Could not copy the wheel.";
+              refresh();
+            });
+          } catch (e) {
+            notice = e instanceof Error ? e.message : "Could not export the wheel.";
+            refresh();
+          }
+        }),
+        button("Import wheel", () => {
+          const host = overlay ?? root4;
+          const read = navigator.clipboard && typeof navigator.clipboard.readText === "function" ? navigator.clipboard.readText() : Promise.reject();
+          read.then((text) => {
+            if (String(text || "").trim().indexOf("SeidrWhl1:") === 0) applyImportedWheel(text);
+            else showImportDialog(host);
+          }, () => showImportDialog(host));
+        }, draft4.wheels.length >= 12)
       );
       const layout = el("div", visual ? "sr-visual-layout" : "");
       const left = el("div", "sr-visual-left");
@@ -23804,15 +24001,35 @@
     if (text != null) n.textContent = text;
     return n;
   }
+  function radialTargetIsSelf(character) {
+    if (!character || typeof Player === "undefined" || !Player) return false;
+    return character === Player || character.MemberNumber === Player.MemberNumber;
+  }
+  function radialVisibleWheels(config, character) {
+    return radialVisibleWheelIndices(config, radialTargetIsSelf(character));
+  }
+  function clampVisibleWheel(config, character, index) {
+    const visible = radialVisibleWheels(config, character);
+    if (!visible.length) return 0;
+    if (visible.includes(index)) return index;
+    return visible[0];
+  }
+  function stepVisibleWheel(config, character, index, delta) {
+    const visible = radialVisibleWheels(config, character);
+    if (!visible.length) return 0;
+    const pos = visible.indexOf(clampVisibleWheel(config, character, index));
+    return visible[(pos + delta + visible.length) % visible.length];
+  }
   function render2() {
     const root4 = document.getElementById("seidr-radial-root");
     if (!root4 || !target) return;
     root4.replaceChildren();
     const config = seidrGetSettings().radial;
-    wheel = Math.max(0, Math.min(wheel, config.wheels.length - 1));
+    const visible = radialVisibleWheels(config, target);
+    wheel = clampVisibleWheel(config, target, Math.max(0, Math.min(wheel, config.wheels.length - 1)));
     if (!submenu) saveLastWheel(wheel);
     root4.style.setProperty("--sr-opacity", String(1 - config.transparency / 100));
-    const entries = submenu ? holds.map((name) => ({ name, group: "ItemTorso", label: radialLabel(name, "ItemTorso") })).filter((e) => !!radialAllowed(e, target).item) : config.wheels[wheel];
+    const entries = submenu ? holds.map((name) => ({ name, group: "ItemTorso", label: radialLabel(name, "ItemTorso") })).filter((e) => !!radialAllowed(e, target).item) : visible.length ? config.wheels[wheel] || [] : [];
     const info = el2("div", "sr-tooltip visible");
     info.setAttribute("role", "status");
     const targetName = String(target.Nickname || target.Name || "Character");
@@ -23854,9 +24071,14 @@
     svg.setAttribute("aria-hidden", "true");
     disk.appendChild(svg);
     entries.forEach((entry, i) => {
-      const result = entry.name === "__cuddle" ? {} : radialAllowed(entry, target);
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
       path.setAttribute("d", wedge(i, entries.length));
+      if (!radialSlotFilled(entry)) {
+        path.setAttribute("class", "sr-slice disabled");
+        svg.appendChild(path);
+        return;
+      }
+      const result = entry.name === "__cuddle" ? {} : radialAllowed(entry, target);
       path.setAttribute("class", result.reason ? "sr-slice disabled" : "sr-slice");
       svg.appendChild(path);
       const angle = -Math.PI / 2 + i * 2 * Math.PI / entries.length, x = 50 + 32 * Math.cos(angle), y = 50 + 32 * Math.sin(angle);
@@ -23909,7 +24131,7 @@
       path.appendChild(tip);
       disk.appendChild(button2);
     });
-    if (!entries.length) showInfo(submenu ? "No valid hold actions" : "No actions on this wheel");
+    if (!entries.some(radialSlotFilled)) showInfo(submenu ? "No valid hold actions" : visible.length ? "No actions on this wheel" : "No wheels for this character");
     const hub = el2("div", "sr-hub");
     const controls = el2("div", "sr-controls");
     hub.appendChild(controls);
@@ -23926,15 +24148,18 @@
       render2();
     });
     else add("\u2190", "Previous wheel", () => {
-      wheel = (wheel + config.wheels.length - 1) % config.wheels.length;
+      wheel = stepVisibleWheel(config, target, wheel, -1);
       render2();
     });
     add("\xD7", "Close", close);
     if (!submenu) add("\u2192", "Next wheel", () => {
-      wheel = (wheel + 1) % config.wheels.length;
+      wheel = stepVisibleWheel(config, target, wheel, 1);
       render2();
     });
-    if (!submenu) hub.appendChild(el2("small", "", `${wheel + 1} / ${config.wheels.length}`));
+    if (!submenu) {
+      const pos = visible.indexOf(wheel);
+      hub.appendChild(el2("small", "", visible.length && pos >= 0 ? `${pos + 1} / ${visible.length}` : "0 / 0"));
+    }
     disk.appendChild(hub);
   }
   function openFromClick(e) {
@@ -23976,7 +24201,8 @@
     close();
     target = character;
     map = inMap;
-    wheel = seidrGetSettings().radial.reopenLastWheel ? readLastWheel() : 0;
+    const opened = seidrGetSettings().radial;
+    wheel = clampVisibleWheel(opened, character, opened.reopenLastWheel ? readLastWheel() : 0);
     submenu = false;
     if (map && typeof ChatRoomMapViewKeysPressed === "object" && ChatRoomMapViewKeysPressed) {
       for (const direction of ["North", "South", "East", "West"]) ChatRoomMapViewKeysPressed[direction] = false;
@@ -24154,7 +24380,7 @@
       if (submenu || !map && (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || active instanceof HTMLElement && active.isContentEditable)) return;
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
         const cfg = seidrGetSettings().radial;
-        wheel = (wheel + (e.key === "ArrowRight" ? 1 : -1) + cfg.wheels.length) % cfg.wheels.length;
+        wheel = stepVisibleWheel(cfg, target, wheel, e.key === "ArrowRight" ? 1 : -1);
         render2();
         e.preventDefault();
         e.stopPropagation();
@@ -24220,6 +24446,7 @@
 .sr-window-body,.sr-picker-results,.sr-icon-grid{scrollbar-width:thin;scrollbar-color:rgb(var(--seidr-rgb-d4a017, 212 160 23) / .55) rgb(var(--seidr-rgb-14101c, 20 16 28) / .9)}
 .sr-editor-nav,.sr-editor-footer,.sr-filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}
 .sr-editor-nav strong{min-width:90px;text-align:center;color:var(--seidr-color-f0e6d4, #f0e6d4)}
+.sr-editor-nav select{min-width:140px;background:var(--seidr-color-14101c, #14101c);color:var(--seidr-color-f0e6d4, #f0e6d4);border:1px solid var(--seidr-color-695b78, #695b78);border-radius:5px;padding:6px;font:inherit}
 .sr-visual-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
 .sr-visual-layout .sr-visual-left{display:grid;justify-items:center;min-width:0;padding:28px 0 0}
 .sr-visual-preview{position:relative;container-type:inline-size;width:min(calc(100% - 58px),400px,max(180px,calc(90vh - 265px)));aspect-ratio:1}
@@ -24282,6 +24509,11 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
 .sr-window-body .sr-editor-footer{position:sticky;bottom:0;margin-bottom:0;padding:10px 6px;background:var(--seidr-color-1c1626, #1c1626);border-top:1px solid var(--seidr-color-51445e, #51445e);z-index:12}
 .sr-save-status{margin-right:auto;color:var(--seidr-color-c8b8a0, #c8b8a0)}
 .sr-save{border-color:var(--seidr-color-d4a017, #d4a017);color:var(--seidr-color-ffdf91, #ffdf91)}
+.sr-import-popup{position:fixed;z-index:11002;left:50%;top:50%;transform:translate(-50%,-50%);
+ width:min(420px,calc(100% - 32px));display:grid;gap:8px;padding:12px;
+ background:var(--seidr-color-1c1626, #1c1626);border:1px solid var(--seidr-color-695b78, #695b78);border-radius:9px;box-shadow:0 8px 28px #000b}
+.sr-import-popup textarea{min-height:90px;resize:vertical;background:var(--seidr-color-14101c, #14101c);color:var(--seidr-color-f0e6d4, #f0e6d4);border:1px solid var(--seidr-color-695b78, #695b78);border-radius:5px;padding:6px;font:inherit}
+.sr-import-actions{display:flex;justify-content:flex-end;gap:8px}
 @container (max-width:600px){.sr-visual-layout{grid-template-columns:minmax(0,1fr)}.sr-visual-preview{max-width:310px}}
 `;
     document.head.appendChild(style);

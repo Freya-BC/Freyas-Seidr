@@ -11,7 +11,7 @@ import { seidrCmdError, seidrCmdWarn } from "../commands/warn";
 
 declare const Player: any;
 declare const ServerChatRoomGetAllowItem: ((actor: any, acted: any) => boolean) | undefined;
-declare const PoseSetActive: ((C: any, pose: string, force?: boolean) => void) | undefined;
+declare const PoseSetActive: ((C: any, pose: string, force?: boolean, refreshDialog?: boolean) => void) | undefined;
 declare const CharacterSetActivePose: ((C: any, pose: string) => void) | undefined;
 declare const PoseRefresh: ((C: any) => void) | undefined;
 declare const CharacterRefresh: ((C: any, push?: boolean, refreshDialog?: boolean) => void) | undefined;
@@ -80,6 +80,47 @@ function seidrRefreshPose(C: any): void {
 	} catch (e) { /* ignore */ }
 }
 
+function seidrIsOwnCharacter(C: any): boolean {
+	if (!C) return false;
+	try {
+		if (typeof C.IsPlayer === "function" && C.IsPlayer()) return true;
+	} catch (e) { /* ignore */ }
+	return typeof Player !== "undefined" && !!Player && C === Player;
+}
+
+function seidrBodyPoseForNotify(poses: string[]): string | null {
+	for (let i = 0; i < poses.length; i++) {
+		const p = poses[i];
+		if (p && p !== "Suspension" && p !== "BaseUpper") return p;
+	}
+	return poses.indexOf("BaseUpper") >= 0 ? "BaseUpper" : null;
+}
+
+/**
+ * WCE’s animation engine only records poses that go through PoseSetActive.
+ * Direct ActivePose writes are reverted on the next WCE tick (~250 ms).
+ * PoseSetActive("Suspension") drops Hogtied/AllFours, so restore the intended list after.
+ */
+function seidrNotifyPoseEngine(C: any, poses: string[]): void {
+	if (!seidrIsOwnCharacter(C) || typeof PoseSetActive !== "function") return;
+	const list = Array.isArray(poses) ? poses.slice() : [];
+	try {
+		if (list.indexOf("Suspension") >= 0) {
+			PoseSetActive(C, "Suspension", false, false);
+		} else {
+			const body = seidrBodyPoseForNotify(list);
+			if (body) {
+				const force = body === "Hogtied" || body === "AllFours";
+				PoseSetActive(C, body, force, false);
+			}
+		}
+	} catch (e) { /* ignore */ }
+	try {
+		C.ActivePose = list;
+	} catch (e2) { /* ignore */ }
+	seidrRefreshPose(C);
+}
+
 /**
  * Write ActivePose, keeping the current body pose. PoseSetActive("Suspension")
  * drops Hogtied/AllFours because those poses have no AllowMenu.
@@ -91,6 +132,11 @@ function seidrWriteActivePose(C: any, poses: string[]): void {
 	seidrRefreshPose(C);
 }
 
+function seidrCommitActivePose(C: any, poses: string[]): void {
+	seidrWriteActivePose(C, poses);
+	seidrNotifyPoseEngine(C, poses);
+}
+
 function seidrPosesWithoutSuspension(C: any): string[] {
 	return seidrCurrentPoses(C).filter(function (p) { return p !== "Suspension"; });
 }
@@ -100,13 +146,13 @@ export function seidrApplySuspension(C: any): void {
 	if (!C) return;
 	const poses = seidrPosesWithoutSuspension(C);
 	poses.push("Suspension");
-	seidrWriteActivePose(C, poses);
+	seidrCommitActivePose(C, poses);
 }
 
 /** Remove Suspension and keep the current body pose. */
 export function seidrClearSuspension(C: any): void {
 	if (!C) return;
-	seidrWriteActivePose(C, seidrPosesWithoutSuspension(C));
+	seidrCommitActivePose(C, seidrPosesWithoutSuspension(C));
 }
 
 export function seidrCanToggleSuspend(C: any, opts?: { aided?: boolean }): boolean {
@@ -143,7 +189,7 @@ export function seidrApplyClubPose(C: any, pose: string): void {
 	if (!C || !pose) return;
 	try {
 		if (pose === SEIDR_POSE_HOGTIED_SUSPENSION) {
-			seidrWriteActivePose(C, ["Hogtied", "Suspension"]);
+			seidrCommitActivePose(C, ["Hogtied", "Suspension"]);
 		} else if (pose === "Suspension") {
 			seidrApplySuspension(C);
 		} else {

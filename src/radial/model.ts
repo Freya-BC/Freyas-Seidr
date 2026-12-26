@@ -1,10 +1,37 @@
 export type RadialEntry = { name: string; group: string; label: string; icon?: string };
+export type RadialSlot = RadialEntry | null;
 export type RadialTrigger = "right" | "middle" | "modified-left";
 export type RadialModifier = "Shift" | "Ctrl" | "Alt" | "Meta";
-export type RadialConfig = { enabled: boolean; transparency: number; trigger: RadialTrigger; modifier: RadialModifier; reopenLastWheel: boolean; replaceClubMenu: boolean; wheels: RadialEntry[][] };
+export type RadialAudience = "self" | "others" | "both";
+export type RadialConfig = { enabled: boolean; transparency: number; trigger: RadialTrigger; modifier: RadialModifier; reopenLastWheel: boolean; replaceClubMenu: boolean; wheels: RadialSlot[][]; wheelAudience: RadialAudience[] };
 export const CUDDLE: RadialEntry = { name: "__cuddle", group: "ItemArms", label: "Hold" };
+export function radialAudience(value: unknown): RadialAudience {
+ return value === "self" || value === "others" ? value : "both";
+}
+export function radialWheelVisible(audience: RadialAudience, self: boolean): boolean {
+ return audience === "both" || (self ? audience === "self" : audience === "others");
+}
+export function radialVisibleWheelIndices(config: Pick<RadialConfig, "wheels" | "wheelAudience">, self: boolean): number[] {
+ const wheels = Array.isArray(config?.wheels) ? config.wheels : [];
+ const audiences = Array.isArray(config?.wheelAudience) ? config.wheelAudience : [];
+ return wheels.map((_, i) => i).filter(i => radialWheelVisible(radialAudience(audiences[i]), self));
+}
+export function radialSlotFilled(slot: RadialSlot | undefined): slot is RadialEntry {
+ return !!slot && typeof slot.name === "string" && typeof slot.group === "string";
+}
+export function radialTrimSlots(slots: RadialSlot[]): RadialSlot[] {
+ const next = slots.slice(0, 8);
+ while (next.length && !radialSlotFilled(next[next.length - 1])) next.pop();
+ return next;
+}
+export function radialNormalizeSlot(entry: unknown): RadialSlot {
+ if (!entry || typeof entry !== "object") return null;
+ const raw = entry as any;
+ if (typeof raw.name !== "string" || typeof raw.group !== "string" || raw.name === "__cuddle") return null;
+ return {name: raw.name.slice(0,120), group: raw.group.slice(0,80), label: String(raw.label || raw.name).slice(0,100), ...(typeof raw.icon === "string" ? {icon: raw.icon.slice(0,40)} : {})};
+}
 export function radialDefaults(): RadialConfig {
- return { enabled: true, transparency: 20, trigger: "right", modifier: "Shift", reopenLastWheel: false, replaceClubMenu: false, wheels: [
+ const wheels: RadialSlot[][] = [
   [CUDDLE,
    {name:"Pet",group:"ItemHead",label:"Pet Head",icon:"png-pet-head"},
    {name:"TakeCare",group:"ItemHead",label:"Brush Hair",icon:"png-brush"},
@@ -30,18 +57,20 @@ export function radialDefaults(): RadialConfig {
    {name:"MasturbateHand",group:"ItemVulvaPiercings",label:"Masturbate Clitoris",icon:"png-flower-motion"},
    {name:"Caress",group:"ItemVulva",label:"Caress Pussy",icon:"png-flower-caress"},
    {name:"MasturbateHand",group:"ItemVulva",label:"Masturbate Pussy",icon:"png-flower-motion"}]
- ] };
+ ];
+ return { enabled: true, transparency: 20, trigger: "right", modifier: "Shift", reopenLastWheel: false, replaceClubMenu: false, wheels, wheelAudience: wheels.map(() => "both") };
 }
 export function normalizeRadial(raw: unknown): RadialConfig {
  if (!raw || typeof raw !== "object" || !Array.isArray((raw as any).wheels)) return radialDefaults();
  const data = raw as any;
- const wheels: RadialEntry[][] = data.wheels.slice(0, 12).map((wheel: unknown) => Array.isArray(wheel) ? wheel.slice(0, 8).flatMap((entry: any) => {
-  if (!entry || typeof entry.name !== "string" || typeof entry.group !== "string" || entry.name === "__cuddle") return [];
-  return [{name: entry.name.slice(0,120), group: entry.group.slice(0,80), label: String(entry.label || entry.name).slice(0,100), ...(typeof entry.icon === "string" ? {icon: entry.icon.slice(0,40)} : {})}];
- }) : []);
+ const wheels: RadialSlot[][] = data.wheels.slice(0, 12).map((wheel: unknown) => Array.isArray(wheel) ? radialTrimSlots(wheel.slice(0, 8).map(radialNormalizeSlot)) : []);
  if (!wheels.length) wheels.push([]);
- wheels[0] = [CUDDLE, ...wheels[0].slice(0,7)];
+ const rawFirst = Array.isArray(data.wheels[0]) ? data.wheels[0] as any[] : [];
+ const firstRest = rawFirst[0] && rawFirst[0].name === "__cuddle" ? wheels[0].slice(1) : wheels[0];
+ wheels[0] = [CUDDLE, ...radialTrimSlots(firstRest).slice(0,7)];
+ const sourceAudience = Array.isArray(data.wheelAudience) ? data.wheelAudience : [];
+ const wheelAudience: RadialAudience[] = wheels.map((_, i) => radialAudience(sourceAudience[i]));
  const trigger: RadialTrigger = data.trigger === "middle" || data.trigger === "modified-left" ? data.trigger : "right";
  const modifier: RadialModifier = ["Shift", "Ctrl", "Alt", "Meta"].includes(data.modifier) ? data.modifier : "Shift";
- return {enabled: data.enabled !== false, transparency: typeof data.transparency === "number" && Number.isFinite(data.transparency) ? Math.max(0, Math.min(100, data.transparency)) : 20, trigger, modifier, reopenLastWheel: data.reopenLastWheel === true, replaceClubMenu: data.replaceClubMenu === true, wheels};
+ return {enabled: data.enabled !== false, transparency: typeof data.transparency === "number" && Number.isFinite(data.transparency) ? Math.max(0, Math.min(100, data.transparency)) : 20, trigger, modifier, reopenLastWheel: data.reopenLastWheel === true, replaceClubMenu: data.replaceClubMenu === true, wheels, wheelAudience};
 }

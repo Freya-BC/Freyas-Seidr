@@ -28,7 +28,8 @@ If you also use Fast Open Actions or another mod with a modifier-click shortcut,
 
 - The field above the wheel shows the selected character’s name. Hover an unavailable action to see its reason near the cursor, when one is available.
 - Grey actions are currently unavailable. This can happen because an action is for yourself or another character, permissions or current conditions prevent it, or the action’s mod is inactive. A saved missing action stays in your layout so it can return when its mod is active again.
-- Use the centre **left** and **right** arrows to switch wheels. The number shows the current wheel and total. You can also use the keyboard’s Left and Right arrows when chat is not focused.
+- Use the centre **left** and **right** arrows to switch wheels. The number shows the current wheel and total among the wheels available for that character. You can also use the keyboard’s Left and Right arrows when chat is not focused.
+- Wheels marked **Self only** appear when you open the wheel on yourself. Wheels marked **Others Only** appear when you open it on someone else. **Self and Other** wheels always appear. The order matches the Wheel Designer.
 - In map rooms, the wheel captures the arrow keys while open, so they do not move your character. Normal map controls return when it closes.
 - Select the centre **×**, press **Escape**, or click outside the wheel to close it.
 - Select the **pen** beside the name to open the Wheel Designer.
@@ -54,12 +55,13 @@ The designer is a movable, resizable window. Drag its header to move it and drag
 
 ### Arrange activities
 
-1. Use the arrows above the wheel to choose the wheel you want to edit. Select **+ New wheel** to add one, or **Delete wheel** to remove the current wheel. Wheel 1 cannot be deleted.
+1. Use the arrows above the wheel to choose the wheel you want to edit. Select **+ New wheel** to add one, or **Delete wheel** to remove the current wheel. Wheel 1 cannot be deleted. Use the audience combobox to mark the current wheel as **Self only**, **Others Only**, or **Self and Other**. New wheels and existing layouts default to **Self and Other**.
 2. Search the **Activities** panel or filter it by body slot. It lists activities registered by Club, Seidr, and active mods. Where available, item requirements are shown on the activity.
 3. Drag an activity from the right panel onto an empty segment to add it, or onto an occupied segment to replace it. The **+** button on an activity also adds it to the current wheel when there is room.
 4. Drag an existing segment to another position to rearrange it. Use the small **×** outside a segment to remove that activity.
 5. Click an activity’s icon to choose another icon. In that popup, **Move to wheel…** moves the activity to a different wheel with free space.
-6. Select **Save changes** to apply your layout. **Discard** reloads the saved layout. **Reset defaults** loads the default layout into the editor; select **Save changes** to apply it.
+6. Select **Export wheel** to copy the current wheel, including its audience, to the clipboard. Select **Import wheel** to add a copied wheel as a new wheel. If an imported action is not available on this client, that segment stays empty.
+7. Select **Save changes** to apply your layout. **Discard** reloads the saved layout. **Reset defaults** loads the default layout into the editor; select **Save changes** to apply it.
 
 Each wheel can hold up to eight actions, and you can create up to twelve wheels. Segments resize as the number of actions changes. The fixed Hold segment cannot be moved, replaced, removed, or assigned another icon.
 
@@ -84,7 +86,7 @@ Open **Settings → General → Action Wheel** to adjust these options:
 | Setting | Default | Effect |
 |---|---|---|
 | Activate Action Wheel | On | Enables the opening gesture. |
-| Reopen last used wheel | Off | Opens the last main wheel you used during the current browser session. Otherwise the wheel opens on wheel 1. |
+| Reopen last used wheel | Off | Opens the last main wheel you used during the current browser session, if that wheel is available for the selected character. Otherwise the wheel opens on the first available wheel. |
 | Open with | Right click | Chooses right click, middle click, or modifier + left click. |
 | Modifier | Shift | Chooses the key used with modifier + left click. |
 | Replace Club character menu | Off | When Open with is Right click, open the Action Wheel instead of Club’s character menu. Alt + right-click keeps the Club menu. |

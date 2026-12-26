@@ -38,6 +38,7 @@ export function installRadialStyles(){if(document.getElementById("seidr-radial-s
 .sr-window-body,.sr-picker-results,.sr-icon-grid{scrollbar-width:thin;scrollbar-color:rgb(var(--seidr-rgb-d4a017, 212 160 23) / .55) rgb(var(--seidr-rgb-14101c, 20 16 28) / .9)}
 .sr-editor-nav,.sr-editor-footer,.sr-filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}
 .sr-editor-nav strong{min-width:90px;text-align:center;color:var(--seidr-color-f0e6d4, #f0e6d4)}
+.sr-editor-nav select{min-width:140px;background:var(--seidr-color-14101c, #14101c);color:var(--seidr-color-f0e6d4, #f0e6d4);border:1px solid var(--seidr-color-695b78, #695b78);border-radius:5px;padding:6px;font:inherit}
 .sr-visual-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
 .sr-visual-layout .sr-visual-left{display:grid;justify-items:center;min-width:0;padding:28px 0 0}
 .sr-visual-preview{position:relative;container-type:inline-size;width:min(calc(100% - 58px),400px,max(180px,calc(90vh - 265px)));aspect-ratio:1}
@@ -100,5 +101,10 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
 .sr-window-body .sr-editor-footer{position:sticky;bottom:0;margin-bottom:0;padding:10px 6px;background:var(--seidr-color-1c1626, #1c1626);border-top:1px solid var(--seidr-color-51445e, #51445e);z-index:12}
 .sr-save-status{margin-right:auto;color:var(--seidr-color-c8b8a0, #c8b8a0)}
 .sr-save{border-color:var(--seidr-color-d4a017, #d4a017);color:var(--seidr-color-ffdf91, #ffdf91)}
+.sr-import-popup{position:fixed;z-index:11002;left:50%;top:50%;transform:translate(-50%,-50%);
+ width:min(420px,calc(100% - 32px));display:grid;gap:8px;padding:12px;
+ background:var(--seidr-color-1c1626, #1c1626);border:1px solid var(--seidr-color-695b78, #695b78);border-radius:9px;box-shadow:0 8px 28px #000b}
+.sr-import-popup textarea{min-height:90px;resize:vertical;background:var(--seidr-color-14101c, #14101c);color:var(--seidr-color-f0e6d4, #f0e6d4);border:1px solid var(--seidr-color-695b78, #695b78);border-radius:5px;padding:6px;font:inherit}
+.sr-import-actions{display:flex;justify-content:flex-end;gap:8px}
 @container (max-width:600px){.sr-visual-layout{grid-template-columns:minmax(0,1fr)}.sr-visual-preview{max-width:310px}}
 `;document.head.appendChild(style);}

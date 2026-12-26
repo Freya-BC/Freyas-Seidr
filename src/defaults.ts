@@ -1,7 +1,7 @@
 /** Seidr — defaults */
 import { Seidr } from "./seidr";
 
-Seidr.VERSION = "2.2.38";
+Seidr.VERSION = "2.2.42";
 Seidr.FULL_NAME = "Seidr";
 Seidr.PREFIX = "Seidr_";
 Seidr.HIDDEN = "Seidr";
@@ -85,3 +85,5 @@ Seidr.ANI_LZ_PREFIX = "SeidrAni1:";
 Seidr.RXN_LZ_PREFIX = "SeidrRxn1:";
 /** Clipboard export/import for Commands people + actions (LZ Base64). */
 Seidr.CMD_LZ_PREFIX = "SeidrCmd1:";
+/** Clipboard export/import for a single Action Wheel (LZ Base64). */
+Seidr.WHEEL_LZ_PREFIX = "SeidrWhl1:";
