@@ -8,9 +8,11 @@ import {
 import { seidrPublishActionText } from "../chat/actionText";
 import { seidrPoseChatTemplate } from "../commands/poseChat";
 import { seidrCmdError, seidrCmdWarn } from "../commands/warn";
+import { seidrAllowAct } from "../room";
 
 declare const Player: any;
 declare const ServerChatRoomGetAllowItem: ((actor: any, acted: any) => boolean) | undefined;
+declare const ActivityAllowed: (() => boolean) | undefined;
 declare const PoseSetActive: ((C: any, pose: string, force?: boolean, refreshDialog?: boolean) => void) | undefined;
 declare const CharacterSetActivePose: ((C: any, pose: string) => void) | undefined;
 declare const PoseRefresh: ((C: any) => void) | undefined;
@@ -20,18 +22,39 @@ declare const ServerPlayerIsInChatRoom: (() => boolean) | undefined;
 declare const ServerSend: ((msg: string, data: unknown) => void) | undefined;
 declare const PoseSetByItems: ((C: any, category: string, poseName: string) => boolean) | undefined;
 
+function seidrSamePoseCharacter(a: any, b: any): boolean {
+	if (a === b) return true;
+	return typeof a.MemberNumber === "number"
+		&& typeof b.MemberNumber === "number"
+		&& a.MemberNumber === b.MemberNumber;
+}
+
+function seidrClubAllowsActions(): boolean {
+	try {
+		if (typeof ActivityAllowed === "function") return !!ActivityAllowed();
+	} catch (e) {
+		return false;
+	}
+	return true;
+}
+
+function seidrClubAllowsItem(actor: any, acted: any): boolean {
+	if (typeof ServerChatRoomGetAllowItem === "function") {
+		return seidrAllowAct(actor, acted);
+	}
+	return !!(acted && acted.AllowItem);
+}
+
+/**
+ * Other-player pose / height requires Club AllowItem and ActivityAllowed.
+ * Self is always allowed. Do not trust acted.AllowItem when Club's checker exists
+ * (AllowItem defaults true until Dialog focus).
+ */
 export function seidrCanPoseTarget(actor: any, acted: any): boolean {
 	if (!actor || !acted) return false;
-	if (actor === acted) return true;
-	try {
-		if (actor.IsPlayer && actor.IsPlayer() && acted.IsPlayer && acted.IsPlayer()) return true;
-	} catch (e) { /* ignore */ }
-	try {
-		if (typeof ServerChatRoomGetAllowItem === "function") {
-			return !!ServerChatRoomGetAllowItem(actor, acted);
-		}
-	} catch (e2) { /* ignore */ }
-	return !!(acted.AllowItem);
+	if (seidrSamePoseCharacter(actor, acted)) return true;
+	if (!seidrClubAllowsActions()) return false;
+	return seidrClubAllowsItem(actor, acted);
 }
 
 function seidrCurrentPoses(C: any): string[] {

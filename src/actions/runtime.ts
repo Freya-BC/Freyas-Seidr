@@ -2,7 +2,7 @@
 import { Seidr } from "../seidr";
 import { seidrPlayAnimation } from "../animations/play";
 import { seidrActionAvailable } from "./conditions";
-import { seidrApplyClubPose } from "../poses/apply";
+import { seidrApplyClubPose, seidrCanPoseTarget } from "../poses/apply";
 import {
 	SEIDR_ACTION_SOUNDS,
 	seidrActionActivityName,
@@ -340,17 +340,6 @@ function applyPose(C: any, pose: string) {
 	seidrApplyClubPose(C, pose);
 }
 
-function canPoseTarget(actor: any, acted: any): boolean {
-	if (!actor || !acted) return false;
-	if (actor === acted || (actor.IsPlayer && actor.IsPlayer() && acted.IsPlayer && acted.IsPlayer())) return true;
-	try {
-		if (typeof ServerChatRoomGetAllowItem === "function") {
-			return !!ServerChatRoomGetAllowItem(actor, acted);
-		}
-	} catch (e) { /* ignore */ }
-	return !!(acted.AllowItem);
-}
-
 function runSideEffects(action: SeidrAction, actor: any, acted: any) {
 	const fx = action.effects || {};
 	// Sound: embedded in Activity Dictionary (SeidrSound) and played via
@@ -358,7 +347,7 @@ function runSideEffects(action: SeidrAction, actor: any, acted: any) {
 	const self = actor === acted
 		|| (typeof actor.MemberNumber === "number" && actor.MemberNumber === acted.MemberNumber);
 	if (fx.pose && fx.pose.enabled && fx.pose.pose) {
-		if (self || canPoseTarget(actor, acted)) {
+		if (self || seidrCanPoseTarget(actor, acted)) {
 			applyPose(self ? actor : acted, fx.pose.pose);
 		}
 	}

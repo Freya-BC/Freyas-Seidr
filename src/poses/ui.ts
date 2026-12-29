@@ -172,18 +172,27 @@ function isPoseDialogTarget(C: any): boolean {
 	return true;
 }
 
+/** Self can always open Positions; others need Club AllowItem + ActivityAllowed. */
+function poseTargetAllowed(C: any): boolean {
+	if (!C) return false;
+	if (isSelfDialogTarget(C)) return true;
+	return seidrCanPoseTarget(Player, C);
+}
+
 /**
  * Club keeps CurrentScreen as ChatRoom while CurrentCharacter is set;
  * Drawing.js calls DialogDraw() instead of the room Run/Draw. Do not require
  * CurrentScreen === "Dialog".
  *
  * Modes: initial character view (`dialog`, Exit only) + items/activities grids.
+ * Other-player Positions is hidden unless Club consent passes.
  */
 function dialogPoseContextOk(): boolean {
 	const mode = typeof DialogMenuMode !== "undefined" ? DialogMenuMode : "";
 	const C = typeof CurrentCharacter !== "undefined" ? CurrentCharacter : null;
 	if (!isPoseDialogTarget(C)) return false;
 	if (isSelfDialogTarget(C)) return selfExpressionIntro();
+	if (!poseTargetAllowed(C)) return false;
 	if (mode === "dialog") return true;
 	if (mode !== "items" && mode !== "activities") return false;
 	if (!C.FocusGroup) return false;
@@ -630,6 +639,7 @@ function ensureHtmlMenubarBtn(): void {
 		ensureInvertMenubarBtn();
 		return;
 	}
+	seidrInjectPoseStyles();
 	const existing = document.getElementById(BTN_ID);
 	if (existing) {
 		if (existing.parentNode !== menubar) {
@@ -648,6 +658,7 @@ function ensureHtmlMenubarBtn(): void {
 		const button = ElementButton.Create(
 			BTN_ID,
 			function () {
+				if (!poseTargetAllowed(typeof CurrentCharacter !== "undefined" ? CurrentCharacter : null)) return;
 				togglePanel();
 			},
 			{
@@ -670,6 +681,8 @@ function isPanelOpen(): boolean {
 }
 
 function openPanel(): void {
+	const C = typeof CurrentCharacter !== "undefined" ? CurrentCharacter : null;
+	if (!poseTargetAllowed(C)) return;
 	ensureDom();
 	rebuildGrid();
 	panel!.hidden = false;
@@ -745,6 +758,8 @@ export function seidrPoseTryClick(): boolean {
 		const r = poseButtonRect();
 		if (!r || typeof MouseIn !== "function" || !MouseIn(r.x, r.y, r.w, r.h)) return false;
 		lastBtnRect = r;
+		const C = typeof CurrentCharacter !== "undefined" ? CurrentCharacter : null;
+		if (!poseTargetAllowed(C)) return true;
 		togglePanel();
 		return true;
 	} catch (e) {
@@ -777,6 +792,10 @@ export function seidrPoseDialogTick(): void {
 			return;
 		}
 		ensureHtmlMenubarBtn();
+		if (!poseTargetAllowed(C)) {
+			closePanel();
+			return;
+		}
 		// If panel is open on a different target, refresh once.
 		if (isPanelOpen()) {
 			const mem = C && typeof C.MemberNumber === "number" ? C.MemberNumber : null;

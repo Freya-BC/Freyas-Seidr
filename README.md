@@ -207,7 +207,7 @@ More detail: [`docs/REACTIONS.md`](docs/REACTIONS.md).
 | **Member** | Member ID, Commands → People alias, or room Name/Nickname. Multi-word: `"Long Nick"`. |
 | **`/a` action** | Call name from **Settings → Commands → Actions**. |
 | **`/strip` slot** | Clothing group (`Shoes`, `Cloth`, …) or `all:Cloth` for a family bundle. |
-| **Pose / animation** | Shared pose catalog (including Spread / Hogtied / Suspension) / your Animations list. Dialog **Positions** works on yourself and others; **Suspend** inverts the current pose. |
+| **Pose / animation** | Shared pose catalog (including Spread / Hogtied / Suspension) / your Animations list. Dialog **Positions** works on yourself and others; on others it is hidden unless Club Allow Item and Allow Actions pass. **Suspend** inverts the current pose. |
 
 **Tab** opens Seidr autocomplete (W/S or arrows, E/Enter, Esc) for Seidr commands and Club `/beep` / `/whisper`. After `/poses`, Seidr posts a public Action line with unique Self/Other text.
 

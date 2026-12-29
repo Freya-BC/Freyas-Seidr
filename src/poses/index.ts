@@ -1,6 +1,7 @@
 /** Dialog pose picker — self and other players */
 import { Seidr } from "../seidr";
 import { seidrHeightClearAll, seidrInstallHeight } from "./height";
+import { seidrInjectPoseStyles } from "./styles";
 import "./invertRoom";
 import {
 	seidrPoseAfterDialogMenubar,
@@ -31,6 +32,7 @@ export function seidrInstallPoses(): void {
 	installed = true;
 
 	seidrInstallHeight();
+	seidrInjectPoseStyles();
 
 	// Drawing.js: when CurrentCharacter != null, DialogDraw runs every frame (screen stays ChatRoom).
 	// Draw inside this frame so HoveringText queues before DrawProcessHoverElements.

@@ -13,6 +13,7 @@ import {
 } from "./animations/index";
 import { seidrDeleteReaction, seidrUpsertReaction } from "./reactions/index";
 import { SEIDR_ACTION_POSES } from "./actions/model";
+import { seidrCanPoseTarget } from "./poses/apply";
 import {
 	rmGetStore,
 	rmSaveStore,
@@ -72,6 +73,7 @@ Seidr._test = Object.assign(Seidr._test || {}, {
 	poseIds: function () {
 		return SEIDR_ACTION_POSES.map(function (p) { return p.id; });
 	},
+	canPoseTarget: seidrCanPoseTarget,
 	rmGetStore: rmGetStore,
 	rmSaveStore: rmSaveStore,
 	rmInvalidateStore: rmInvalidateStore,

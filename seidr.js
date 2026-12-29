@@ -1,4 +1,4 @@
-/* Seidr v2.2.42 — page-context IIFE. Dev gist / Pages / FUSAM sibling. */
+/* Seidr v2.2.43 — page-context IIFE. Dev gist / Pages / FUSAM sibling. */
 (function () {
 	"use strict";
 	if (window.__SeidrPageLoaded) return;
@@ -42,7 +42,7 @@
   window.Seidr = Seidr;
 
   // src/defaults.ts
-  Seidr.VERSION = "2.2.42";
+  Seidr.VERSION = "2.2.43";
   Seidr.FULL_NAME = "Seidr";
   Seidr.PREFIX = "Seidr_";
   Seidr.HIDDEN = "Seidr";
@@ -4200,20 +4200,29 @@
   }
 
   // src/poses/apply.ts
+  function seidrSamePoseCharacter(a, b) {
+    if (a === b) return true;
+    return typeof a.MemberNumber === "number" && typeof b.MemberNumber === "number" && a.MemberNumber === b.MemberNumber;
+  }
+  function seidrClubAllowsActions() {
+    try {
+      if (typeof ActivityAllowed === "function") return !!ActivityAllowed();
+    } catch (e) {
+      return false;
+    }
+    return true;
+  }
+  function seidrClubAllowsItem(actor, acted) {
+    if (typeof ServerChatRoomGetAllowItem === "function") {
+      return seidrAllowAct(actor, acted);
+    }
+    return !!(acted && acted.AllowItem);
+  }
   function seidrCanPoseTarget(actor, acted) {
     if (!actor || !acted) return false;
-    if (actor === acted) return true;
-    try {
-      if (actor.IsPlayer && actor.IsPlayer() && acted.IsPlayer && acted.IsPlayer()) return true;
-    } catch (e) {
-    }
-    try {
-      if (typeof ServerChatRoomGetAllowItem === "function") {
-        return !!ServerChatRoomGetAllowItem(actor, acted);
-      }
-    } catch (e2) {
-    }
-    return !!acted.AllowItem;
+    if (seidrSamePoseCharacter(actor, acted)) return true;
+    if (!seidrClubAllowsActions()) return false;
+    return seidrClubAllowsItem(actor, acted);
   }
   function seidrCurrentPoses(C) {
     try {
@@ -9876,22 +9885,11 @@
   function applyPose2(C, pose) {
     seidrApplyClubPose(C, pose);
   }
-  function canPoseTarget(actor, acted) {
-    if (!actor || !acted) return false;
-    if (actor === acted || actor.IsPlayer && actor.IsPlayer() && acted.IsPlayer && acted.IsPlayer()) return true;
-    try {
-      if (typeof ServerChatRoomGetAllowItem === "function") {
-        return !!ServerChatRoomGetAllowItem(actor, acted);
-      }
-    } catch (e) {
-    }
-    return !!acted.AllowItem;
-  }
   function runSideEffects(action, actor, acted) {
     const fx = action.effects || {};
     const self = actor === acted || typeof actor.MemberNumber === "number" && actor.MemberNumber === acted.MemberNumber;
     if (fx.pose && fx.pose.enabled && fx.pose.pose) {
-      if (self || canPoseTarget(actor, acted)) {
+      if (self || seidrCanPoseTarget(actor, acted)) {
         applyPose2(self ? actor : acted, fx.pose.pose);
       }
     }
@@ -15348,39 +15346,6 @@
     seidrBuildReactionsTab(root4);
   }
 
-  // src/poses/invertRoom.ts
-  function seidrEnsureGraphicsSettings() {
-    if (typeof Player === "undefined" || !Player) return null;
-    if (!Player.GraphicsSettings || typeof Player.GraphicsSettings !== "object") {
-      Player.GraphicsSettings = { InvertRoom: true };
-    }
-    return Player.GraphicsSettings;
-  }
-  function seidrGetDontRotateScreen() {
-    const gs = seidrEnsureGraphicsSettings();
-    if (!gs) return false;
-    return gs.InvertRoom === false;
-  }
-  function seidrSetDontRotateScreen(on) {
-    const gs = seidrEnsureGraphicsSettings();
-    if (!gs) return;
-    gs.InvertRoom = !on;
-    try {
-      if (typeof ServerAccountUpdate !== "undefined" && ServerAccountUpdate && typeof ServerAccountUpdate.QueueData === "function") {
-        ServerAccountUpdate.QueueData({ GraphicsSettings: Player.GraphicsSettings });
-      }
-    } catch (e) {
-    }
-  }
-  function seidrToggleDontRotateScreen() {
-    const next = !seidrGetDontRotateScreen();
-    seidrSetDontRotateScreen(next);
-    return next;
-  }
-  Seidr.getDontRotateScreen = seidrGetDontRotateScreen;
-  Seidr.setDontRotateScreen = seidrSetDontRotateScreen;
-  Seidr.toggleDontRotateScreen = seidrToggleDontRotateScreen;
-
   // src/poses/styles.ts
   function seidrPoseCss() {
     return [
@@ -15505,6 +15470,39 @@
     (document.head || document.documentElement).appendChild(style);
   }
 
+  // src/poses/invertRoom.ts
+  function seidrEnsureGraphicsSettings() {
+    if (typeof Player === "undefined" || !Player) return null;
+    if (!Player.GraphicsSettings || typeof Player.GraphicsSettings !== "object") {
+      Player.GraphicsSettings = { InvertRoom: true };
+    }
+    return Player.GraphicsSettings;
+  }
+  function seidrGetDontRotateScreen() {
+    const gs = seidrEnsureGraphicsSettings();
+    if (!gs) return false;
+    return gs.InvertRoom === false;
+  }
+  function seidrSetDontRotateScreen(on) {
+    const gs = seidrEnsureGraphicsSettings();
+    if (!gs) return;
+    gs.InvertRoom = !on;
+    try {
+      if (typeof ServerAccountUpdate !== "undefined" && ServerAccountUpdate && typeof ServerAccountUpdate.QueueData === "function") {
+        ServerAccountUpdate.QueueData({ GraphicsSettings: Player.GraphicsSettings });
+      }
+    } catch (e) {
+    }
+  }
+  function seidrToggleDontRotateScreen() {
+    const next = !seidrGetDontRotateScreen();
+    seidrSetDontRotateScreen(next);
+    return next;
+  }
+  Seidr.getDontRotateScreen = seidrGetDontRotateScreen;
+  Seidr.setDontRotateScreen = seidrSetDontRotateScreen;
+  Seidr.toggleDontRotateScreen = seidrToggleDontRotateScreen;
+
   // src/poses/ui.ts
   var BTN_ID = "seidr-pose-btn";
   var INVERT_BTN_ID = "seidr-pose-invert-btn";
@@ -15596,11 +15594,17 @@
     if (C.MemberNumber === Player.MemberNumber) return false;
     return true;
   }
+  function poseTargetAllowed(C) {
+    if (!C) return false;
+    if (isSelfDialogTarget(C)) return true;
+    return seidrCanPoseTarget(Player, C);
+  }
   function dialogPoseContextOk() {
     const mode = typeof DialogMenuMode !== "undefined" ? DialogMenuMode : "";
     const C = typeof CurrentCharacter !== "undefined" ? CurrentCharacter : null;
     if (!isPoseDialogTarget(C)) return false;
     if (isSelfDialogTarget(C)) return selfExpressionIntro();
+    if (!poseTargetAllowed(C)) return false;
     if (mode === "dialog") return true;
     if (mode !== "items" && mode !== "activities") return false;
     if (!C.FocusGroup) return false;
@@ -15989,6 +15993,7 @@
       ensureInvertMenubarBtn();
       return;
     }
+    seidrInjectPoseStyles();
     const existing = document.getElementById(BTN_ID);
     if (existing) {
       if (existing.parentNode !== menubar) {
@@ -16007,6 +16012,7 @@
       const button2 = ElementButton.Create(
         BTN_ID,
         function() {
+          if (!poseTargetAllowed(typeof CurrentCharacter !== "undefined" ? CurrentCharacter : null)) return;
           togglePanel();
         },
         {
@@ -16026,6 +16032,8 @@
     return !!(panel && panel.classList.contains("seidr-pose-open"));
   }
   function openPanel() {
+    const C = typeof CurrentCharacter !== "undefined" ? CurrentCharacter : null;
+    if (!poseTargetAllowed(C)) return;
     ensureDom();
     rebuildGrid();
     panel.hidden = false;
@@ -16088,6 +16096,8 @@
       const r = poseButtonRect();
       if (!r || typeof MouseIn !== "function" || !MouseIn(r.x, r.y, r.w, r.h)) return false;
       lastBtnRect = r;
+      const C = typeof CurrentCharacter !== "undefined" ? CurrentCharacter : null;
+      if (!poseTargetAllowed(C)) return true;
       togglePanel();
       return true;
     } catch (e) {
@@ -16118,6 +16128,10 @@
         return;
       }
       ensureHtmlMenubarBtn();
+      if (!poseTargetAllowed(C)) {
+        closePanel();
+        return;
+      }
       if (isPanelOpen()) {
         const mem = C && typeof C.MemberNumber === "number" ? C.MemberNumber : null;
         if (mem !== lastTargetMember) rebuildGrid();
@@ -16177,6 +16191,7 @@
     if (installed4) return;
     installed4 = true;
     seidrInstallHeight();
+    seidrInjectPoseStyles();
     Seidr.tryHook("DialogDraw", "DialogDraw", 5, drawAfter);
     Seidr.tryHook("seidrPoseCharacterSetCurrent", "CharacterSetCurrent", 5, tickAfter);
     Seidr.tryHook("seidrPoseDialogChangeMode", "DialogChangeMode", 5, tickAfter);
@@ -27541,6 +27556,7 @@ button.sr-editor-icon:hover,button.sr-editor-icon:focus-visible{border-color:var
         return p.id;
       });
     },
+    canPoseTarget: seidrCanPoseTarget,
     rmGetStore,
     rmSaveStore,
     rmInvalidateStore,
