@@ -1,4 +1,4 @@
-/* Seidr v2.2.43 — page-context IIFE. Dev gist / Pages / FUSAM sibling. */
+/* Seidr v2.2.46 — page-context IIFE. Dev gist / Pages / FUSAM sibling. */
 (function () {
 	"use strict";
 	if (window.__SeidrPageLoaded) return;
@@ -42,7 +42,7 @@
   window.Seidr = Seidr;
 
   // src/defaults.ts
-  Seidr.VERSION = "2.2.43";
+  Seidr.VERSION = "2.2.46";
   Seidr.FULL_NAME = "Seidr";
   Seidr.PREFIX = "Seidr_";
   Seidr.HIDDEN = "Seidr";
@@ -6729,6 +6729,89 @@
     pageSize: SEIDR_PAGE_SIZE
   };
 
+  // src/mapHoldHint.ts
+  var hovered = "";
+  var bumped = "";
+  var blocked = "";
+  var moving = false;
+  var flash = null;
+  function resetHoldHint() {
+    hovered = bumped = blocked = "";
+    flash = null;
+  }
+  function installHoldHint() {
+    Seidr.tryHook("holdHintMove", "ChatRoomMapViewMove", 5, (args, next) => {
+      const previous = moving;
+      moving = true;
+      try {
+        return next(args);
+      } finally {
+        moving = previous;
+      }
+    });
+    Seidr.tryHook("holdHintEnter", "ChatRoomMapViewCanEnterTile", 5, (args, next) => {
+      const time = next(args);
+      if (moving) blocked = time === 0 ? args[0] + "," + args[1] : "";
+      return time;
+    });
+  }
+  function drawCross(seat, grid, remaining) {
+    const ctx = MainCanvas;
+    const x = seat.left + seat.size / 2, y = seat.top + seat.size / 2;
+    const r = seat.size * 0.19;
+    ctx.save();
+    try {
+      ctx.beginPath();
+      ctx.rect(grid.Left, grid.Top, grid.Width, grid.Height);
+      ctx.clip();
+      ctx.globalAlpha *= Math.min(1, remaining / 250);
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(x - r, y - r);
+      ctx.lineTo(x + r, y + r);
+      ctx.moveTo(x + r, y - r);
+      ctx.lineTo(x - r, y + r);
+      ctx.lineWidth = Math.max(4, seat.size * 0.105);
+      ctx.strokeStyle = "#101014";
+      ctx.stroke();
+      ctx.lineWidth = Math.max(2, seat.size * 0.06);
+      ctx.strokeStyle = "#ff4040";
+      ctx.stroke();
+    } finally {
+      ctx.restore();
+    }
+  }
+  function createHoldHintFrame() {
+    const seats = [];
+    return {
+      record(id, hub, pos, x, y, size) {
+        if (id === Player.MemberNumber || !Seidr.peerHas?.(id)) return;
+        if (hub !== Player.MemberNumber && !Seidr.peerHas(hub)) return;
+        const left = x - size * 0.05, top = y + size * 0.85;
+        const key = pos.X + "," + pos.Y;
+        if (typeof MouseIn !== "function" || typeof ChatRoomMapViewCanEnterTile !== "function") return;
+        if (blocked !== key && flash?.key !== key && !MouseIn(left, top, size, size)) return;
+        if (typeof ChatRoomMapViewTileIsShared === "function" && ChatRoomMapViewTileIsShared(pos.X, pos.Y)) return;
+        if (blocked !== key && ChatRoomMapViewCanEnterTile(pos.X, pos.Y) > 0) return;
+        seats.push({ key, left, top, size });
+      },
+      finish(grid) {
+        const now2 = Date.now();
+        const over = seats.find((s) => MouseIn(s.left, s.top, s.size, s.size) && MouseIn(grid.Left, grid.Top, grid.Width, grid.Height))?.key || "";
+        const hit = seats.find((s) => s.key === blocked)?.key || "";
+        const trigger = hit && hit !== bumped ? hit : over && over !== hovered ? over : "";
+        hovered = over;
+        bumped = hit;
+        blocked = "";
+        if (trigger) flash = { key: trigger, until: now2 + 1e3 };
+        if (!flash) return;
+        const seat = seats.find((s) => s.key === flash?.key);
+        if (!seat || now2 >= flash.until) flash = null;
+        else drawCross(seat, grid, flash.until - now2);
+      }
+    };
+  }
+
   // src/mapHolds.ts
   var SEIDR_MAP_WALK_GRACE_MS = 6e4;
   var seidrMapAnchors = {};
@@ -6736,8 +6819,8 @@
   var seidrMapHubGrace = {};
   var seidrMapViewRect = null;
   var seidrMapInGridDraw = false;
-  var seidrMapFrontCapture = null;
-  var seidrMapFrontReplay = false;
+  var hintFrame = null;
+  var seidrMapPendingDraw = null;
   var seidrLastMapType = null;
   function seidrMapNum(value) {
     if (typeof value === "number" && isFinite(value)) return value;
@@ -7182,9 +7265,7 @@
       const pullX = Math.min(off.pull.x * poseScale * 2, gapX);
       args[1] = seidrMapMoveToward(natX, hubX, pullX);
       args[2] = natY + off.pull.y * poseScale;
-      return args;
-    }
-    if (cluster.cuddle === C.MemberNumber) {
+    } else if (cluster.cuddle === C.MemberNumber) {
       const nx = natX + off.cuddle.x * poseScale;
       const ny = natY + off.cuddle.y * poseScale;
       args[1] = seidrMapClampSegment(nx, natX, hubX);
@@ -7198,65 +7279,42 @@
         }
       }
       args[2] = inverted ? 2 * hubY - uprightY : uprightY;
-      return args;
+    } else return null;
+    if (args[1] !== natX || args[2] !== natY) {
+      hintFrame?.record(C.MemberNumber, cluster.hub, satTile, natX, natY, tile);
     }
-    return null;
+    return args;
   }
-  function seidrMapFrontRank(character) {
-    if (!character || typeof character.MemberNumber !== "number") return 0;
-    const cluster = SeidrState.clusterOf(Seidr.getHubs(), character.MemberNumber);
-    if (!cluster) return 0;
-    if (cluster.left === character.MemberNumber) return 1;
-    if (cluster.right === character.MemberNumber) return 2;
-    if (cluster.hub === character.MemberNumber) return 3;
-    if (cluster.cuddle === character.MemberNumber) return 4;
-    return 0;
+  function seidrMapRightSeat(character) {
+    const id = character?.MemberNumber;
+    if (typeof id !== "number" || seidrMapHubInGrace(id)) return null;
+    const right = Seidr.getHubs()[id]?.right;
+    if (typeof right !== "number" || seidrMapSatInGrace(right)) return null;
+    return seidrSeatDist(seidrMapPos(character), seidrMapPosOf(right), "right") === 0 ? right : null;
   }
-  function seidrMapHoldFrontCharacter(args) {
-    if (!seidrMapInGridDraw || seidrMapFrontReplay || !seidrMapFrontCapture) return false;
-    const rank = seidrMapFrontRank(args[0]);
-    if (!rank) return false;
-    seidrMapFrontCapture.characters.push({
-      rank,
-      args: Array.prototype.slice.call(args)
-    });
-    return true;
-  }
-  function seidrMapReplayFront(captured) {
-    if (!captured || !captured.characters || !captured.characters.length) return;
-    const fn = typeof DrawCharacter === "function" ? DrawCharacter : null;
-    if (!fn) return;
-    const list = captured.characters.slice().sort(function(a, b) {
-      return a.rank - b.rank;
-    });
-    seidrMapFrontReplay = true;
-    try {
-      for (let i = 0; i < list.length; i++) {
-        try {
-          fn.apply(null, list[i].args);
-        } catch (e) {
-          console.warn("[Seidr] map front draw", e);
-        }
-      }
-    } finally {
-      seidrMapFrontReplay = false;
-    }
+  function seidrMapFlushDraw() {
+    const pending = seidrMapPendingDraw;
+    seidrMapPendingDraw = null;
+    if (pending) pending.draw();
   }
   function seidrResetMapHolds() {
+    resetHoldHint();
     seidrClearAllMapWalkGrace();
     seidrClearMapAnchors();
     seidrMapViewRect = null;
     seidrMapInGridDraw = false;
-    seidrMapFrontCapture = null;
-    seidrMapFrontReplay = false;
+    seidrMapPendingDraw = null;
     seidrLastMapType = null;
   }
   Seidr.installMapHolds = function() {
+    installHoldHint();
     Seidr.tryHook("ChatRoomMapViewDrawGrid", "ChatRoomMapViewDrawGrid", 5, function(args, next) {
       const prev = seidrMapInGridDraw;
-      const prevCapture = seidrMapFrontCapture;
+      const prevDraw = seidrMapPendingDraw;
+      const previousHint = hintFrame;
+      hintFrame = createHoldHintFrame();
       seidrMapInGridDraw = true;
-      seidrMapFrontCapture = { characters: [] };
+      seidrMapPendingDraw = null;
       try {
         const Left = Number(args && args[0]);
         const Top = Number(args && args[1]);
@@ -7267,15 +7325,13 @@
         }
         seidrMapWatchTick();
         const result = next(args);
-        try {
-          seidrMapReplayFront(seidrMapFrontCapture);
-        } catch (eReplay) {
-          console.warn("[Seidr] map replay front", eReplay);
-        }
+        seidrMapFlushDraw();
+        if (seidrMapViewRect) hintFrame.finish(seidrMapViewRect);
         return result;
       } finally {
         seidrMapInGridDraw = prev;
-        seidrMapFrontCapture = prevCapture;
+        seidrMapPendingDraw = prevDraw;
+        hintFrame = previousHint;
       }
     });
     Seidr.tryHook("ChatRoomMapViewCalculatePerceptionMasks", "ChatRoomMapViewCalculatePerceptionMasks", 5, function(args, next) {
@@ -7287,18 +7343,28 @@
       return result;
     });
     Seidr.hookFunction("DrawCharacter", 3, function(args, next) {
+      if (!seidrMapInGridDraw) return next(args);
+      if (seidrMapPendingDraw && seidrMapPendingDraw.afterMember !== args[0]?.MemberNumber) {
+        seidrMapFlushDraw();
+      }
       try {
-        if (seidrMapFrontReplay) {
-          seidrApplyMapSimplePose(args);
-          return next(args);
-        }
-        if (seidrMapInGridDraw) {
-          if (seidrMapHoldFrontCharacter(args)) return;
-          seidrApplyMapSimplePose(args);
+        const naturalX = args[1];
+        if (seidrApplyMapSimplePose(args) && !seidrMapPendingDraw) {
+          const shiftedRight = args[1] > naturalX;
+          const afterMember = shiftedRight ? null : seidrMapRightSeat(args[0]);
+          if (shiftedRight || afterMember != null) {
+            const saved = args.slice();
+            seidrMapPendingDraw = { afterMember, draw: () => next(saved) };
+            return;
+          }
         }
       } catch (e) {
       }
-      return next(args);
+      try {
+        return next(args);
+      } finally {
+        seidrMapFlushDraw();
+      }
     });
     Seidr.tryHook("ChatRoomLeave", "ChatRoomLeave", 4, function(args, next) {
       try {
@@ -7354,7 +7420,6 @@
     watchTick: seidrMapWatchTick,
     applySimplePose: seidrApplyMapSimplePose,
     poseContextOk: seidrMapPoseContextOk,
-    frontRank: seidrMapFrontRank,
     reset: seidrResetMapHolds,
     setInGridDraw: function(on) {
       seidrMapInGridDraw = !!on;
@@ -12325,6 +12390,31 @@
     } catch (e) {
     }
   }
+  function chatLogAtEnd() {
+    try {
+      if (typeof ElementIsScrolledToEnd === "function") {
+        return !!ElementIsScrolledToEnd("TextAreaChatLog");
+      }
+    } catch (e) {
+    }
+    const log = document.getElementById("TextAreaChatLog");
+    if (!log) return false;
+    return log.scrollHeight - log.scrollTop - log.clientHeight <= 1;
+  }
+  function chatLogScrollToEnd() {
+    try {
+      if (typeof ElementScrollToEnd === "function") {
+        ElementScrollToEnd("TextAreaChatLog");
+        return;
+      }
+    } catch (e) {
+    }
+    const log = document.getElementById("TextAreaChatLog");
+    if (log) log.scrollTop = log.scrollHeight;
+  }
+  function restoreChatLogEndIf(wasAtEnd) {
+    if (wasAtEnd) chatLogScrollToEnd();
+  }
   function beepMemberFromDiv(div) {
     try {
       const sender = Number.parseInt(div.getAttribute("data-sender") || "", 10);
@@ -12368,12 +12458,13 @@
           { direction: "rtl", role: "menu" },
           {
             menu: {
+              parent: div,
               classList: ["chat-room-message-popup", "seidr-beep-reply-menu"],
               attributes: { "aria-direction": "horizontal" }
             }
           }
         );
-        div.appendChild(menu2);
+        if (menu2 && menu2.parentNode !== div) div.appendChild(menu2);
         return;
       }
     } catch (e) {
@@ -12415,11 +12506,19 @@
       "ChatRoomAppendChat",
       6,
       function(args, next) {
+        const div = args && args[0];
+        const isBeep = !!(div && div.classList && div.classList.contains("ChatMessageBeep"));
+        try {
+          if (isBeep) enhanceBeepDiv(div);
+        } catch (e) {
+          console.warn("[Seidr] beep reply enhance", e);
+        }
         const ret = next(args);
         try {
-          const div = args && args[0];
-          if (div && div.classList && div.classList.contains("ChatMessageBeep")) {
+          if (isBeep) {
+            const atEndAfterClub = chatLogAtEnd();
             enhanceBeepDiv(div);
+            restoreChatLogEndIf(atEndAfterClub);
           }
         } catch (e) {
           console.warn("[Seidr] beep reply enhance", e);
@@ -12452,9 +12551,11 @@
     try {
       const log = document.getElementById("TextAreaChatLog");
       if (!log) return;
+      const wasAtEnd = chatLogAtEnd();
       log.querySelectorAll(".ChatMessageBeep").forEach(function(node) {
         enhanceBeepDiv(node);
       });
+      restoreChatLogEndIf(wasAtEnd);
     } catch (e) {
     }
   }
@@ -12462,6 +12563,7 @@
     try {
       const log = document.getElementById("TextAreaChatLog");
       if (!log) return;
+      const wasAtEnd = chatLogAtEnd();
       log.querySelectorAll(".ChatMessageBeep[data-seidr-beep-reply='1']").forEach(function(node) {
         const div = node;
         div.querySelectorAll(".seidr-beep-reply-menu, .seidr-beep-reply-btn").forEach(function(el3) {
@@ -12469,6 +12571,7 @@
         });
         div.removeAttribute("data-seidr-beep-reply");
       });
+      restoreChatLogEndIf(wasAtEnd);
     } catch (e) {
     }
     seidrBeepClearReply();
@@ -17818,6 +17921,7 @@
   // src/settings/chatFont.ts
   var STYLE_ID = "seidr-chat-font";
   var TEXT_SELECTORS = "#TextAreaChatLog, #InputChat";
+  var REPLY_GLYPH_SELECTORS = "#TextAreaChatLog .chat-room-message-popup > button, #TextAreaChatLog .chat-room-message-popup > button::before";
   var resizeHooked = false;
   function clubFontFallback() {
     try {
@@ -17861,7 +17965,10 @@
     if (size) {
       rules.push("  font-size: " + clubScaledPx(size) + "px !important;");
     }
-    const css = TEXT_SELECTORS + " {\n" + rules.join("\n") + "\n}";
+    let css = TEXT_SELECTORS + " {\n" + rules.join("\n") + "\n}";
+    if (font) {
+      css += "\n" + REPLY_GLYPH_SELECTORS + " {\n  font-family: " + clubFontFallback() + " !important;\n}";
+    }
     let el3 = document.getElementById(STYLE_ID);
     if (!el3) {
       el3 = document.createElement("style");

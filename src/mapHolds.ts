@@ -5,13 +5,13 @@
 import { Seidr } from "./seidr";
 import { SeidrState } from "./state";
 import { seidrFindChar } from "./room";
+import { createHoldHintFrame, installHoldHint, resetHoldHint } from "./mapHoldHint";
 
 declare const Player: any;
 declare var ChatRoomData: any;
 declare var ChatRoomMapViewPerceptionRange: number;
 declare const ChatRoomMapViewIsActive: (() => boolean) | undefined;
 declare const CharacterAppearsInverted: ((character: any) => boolean) | undefined;
-declare const DrawCharacter: ((...args: any[]) => any) | undefined;
 
 /** Walk-away grace before a satellite seat is cleared (ms). */
 export const SEIDR_MAP_WALK_GRACE_MS = 60000;
@@ -30,9 +30,9 @@ var seidrMapHubGrace: Record<number, { until: number; timer: ReturnType<typeof s
 var seidrMapViewRect: { Left: number; Top: number; Width: number; Height: number } | null = null;
 /** True only while Club is inside ChatRoomMapViewDrawGrid (blocks dialog portraits). */
 var seidrMapInGridDraw = false;
-/** Deferred clustered DrawCharacter args for map z-order (left/right behind hub). */
-var seidrMapFrontCapture: { characters: { rank: number; args: any[] }[] } | null = null;
-var seidrMapFrontReplay = false;
+let hintFrame: ReturnType<typeof createHoldHintFrame> | null = null;
+/** A shifted left Pull draws before the next character, a holder after its right Pull. */
+var seidrMapPendingDraw: { afterMember: number | null; draw: () => void } | null = null;
 /** Last observed MapData.Type — used to revalidate holds on Never ↔ Hybrid ↔ Always. */
 var seidrLastMapType: SeidrMapType | null = null;
 
@@ -578,9 +578,7 @@ export function seidrApplyMapSimplePose(args: any[]): any[] | null {
 		const pullX = Math.min(off.pull.x * poseScale * 2, gapX);
 		args[1] = seidrMapMoveToward(natX, hubX, pullX);
 		args[2] = natY + off.pull.y * poseScale;
-		return args;
-	}
-	if (cluster.cuddle === C.MemberNumber) {
+	} else if (cluster.cuddle === C.MemberNumber) {
 		const nx = natX + off.cuddle.x * poseScale;
 		const ny = natY + off.cuddle.y * poseScale;
 		args[1] = seidrMapClampSegment(nx, natX, hubX);
@@ -593,74 +591,50 @@ export function seidrApplyMapSimplePose(args: any[]): any[] | null {
 			try { inverted = CharacterAppearsInverted(hub) && CharacterAppearsInverted(C); } catch (_) { /* use normal placement */ }
 		}
 		args[2] = inverted ? 2 * hubY - uprightY : uprightY;
-		return args;
+	} else return null;
+	if (args[1] !== natX || args[2] !== natY) {
+		hintFrame?.record(C.MemberNumber, cluster.hub, satTile, natX, natY, tile);
 	}
-	return null;
+	return args;
 }
 
 /**
- * Map z-order (painter's algorithm): left → right → hub → cuddle.
- * Pulled sides stay behind the hub; cuddle stays in front.
+ * Club paints each tile immediately before its occupant. A holder with a
+ * seated right Pull must wait until that character has been painted.
  */
-export function seidrMapFrontRank(character: any): number {
-	if (!character || typeof character.MemberNumber !== "number") return 0;
-	const cluster = SeidrState.clusterOf(Seidr.getHubs(), character.MemberNumber);
-	if (!cluster) return 0;
-	if (cluster.left === character.MemberNumber) return 1;
-	if (cluster.right === character.MemberNumber) return 2;
-	if (cluster.hub === character.MemberNumber) return 3;
-	if (cluster.cuddle === character.MemberNumber) return 4;
-	return 0;
+function seidrMapRightSeat(character: any): number | null {
+	const id = character?.MemberNumber;
+	if (typeof id !== "number" || seidrMapHubInGrace(id)) return null;
+	const right = Seidr.getHubs()[id]?.right;
+	if (typeof right !== "number" || seidrMapSatInGrace(right)) return null;
+	return seidrSeatDist(seidrMapPos(character), seidrMapPosOf(right), "right") === 0 ? right : null;
 }
 
-function seidrMapHoldFrontCharacter(args: any[]): boolean {
-	if (!seidrMapInGridDraw || seidrMapFrontReplay || !seidrMapFrontCapture) return false;
-	const rank = seidrMapFrontRank(args[0]);
-	if (!rank) return false;
-	seidrMapFrontCapture.characters.push({
-		rank: rank,
-		args: Array.prototype.slice.call(args),
-	});
-	return true;
-}
-
-function seidrMapReplayFront(captured: { characters: { rank: number; args: any[] }[] } | null) {
-	if (!captured || !captured.characters || !captured.characters.length) return;
-	const fn = typeof DrawCharacter === "function" ? DrawCharacter : null;
-	if (!fn) return;
-	const list = captured.characters.slice().sort(function (a, b) {
-		return a.rank - b.rank;
-	});
-	seidrMapFrontReplay = true;
-	try {
-		for (let i = 0; i < list.length; i++) {
-			try {
-				fn.apply(null, list[i].args);
-			} catch (e) {
-				console.warn("[Seidr] map front draw", e);
-			}
-		}
-	} finally {
-		seidrMapFrontReplay = false;
-	}
+function seidrMapFlushDraw() {
+	const pending = seidrMapPendingDraw;
+	seidrMapPendingDraw = null;
+	if (pending) pending.draw();
 }
 
 export function seidrResetMapHolds() {
+	resetHoldHint();
 	seidrClearAllMapWalkGrace();
 	seidrClearMapAnchors();
 	seidrMapViewRect = null;
 	seidrMapInGridDraw = false;
-	seidrMapFrontCapture = null;
-	seidrMapFrontReplay = false;
+	seidrMapPendingDraw = null;
 	seidrLastMapType = null;
 }
 
 Seidr.installMapHolds = function () {
+	installHoldHint();
 	Seidr.tryHook("ChatRoomMapViewDrawGrid", "ChatRoomMapViewDrawGrid", 5, function (args, next) {
 		const prev = seidrMapInGridDraw;
-		const prevCapture = seidrMapFrontCapture;
+		const prevDraw = seidrMapPendingDraw;
+		const previousHint = hintFrame;
+		hintFrame = createHoldHintFrame();
 		seidrMapInGridDraw = true;
-		seidrMapFrontCapture = { characters: [] };
+		seidrMapPendingDraw = null;
 		try {
 			const Left = Number(args && args[0]);
 			const Top = Number(args && args[1]);
@@ -671,15 +645,14 @@ Seidr.installMapHolds = function () {
 			}
 			seidrMapWatchTick();
 			const result = next(args);
-			try {
-				seidrMapReplayFront(seidrMapFrontCapture);
-			} catch (eReplay) {
-				console.warn("[Seidr] map replay front", eReplay);
-			}
+			// The adjacent tile can be outside the viewport or hidden by fog.
+			seidrMapFlushDraw();
+			if (seidrMapViewRect) hintFrame.finish(seidrMapViewRect);
 			return result;
 		} finally {
 			seidrMapInGridDraw = prev;
-			seidrMapFrontCapture = prevCapture;
+			seidrMapPendingDraw = prevDraw;
+			hintFrame = previousHint;
 		}
 	});
 
@@ -692,18 +665,31 @@ Seidr.installMapHolds = function () {
 	});
 
 	Seidr.hookFunction("DrawCharacter", 3, function (args, next) {
+		if (!seidrMapInGridDraw) return next(args);
+		// The next tile's floor is now painted. Flush the left Pull here, or
+		// restore a holder if Club skipped its right seat (fog or viewport).
+		if (seidrMapPendingDraw && seidrMapPendingDraw.afterMember !== args[0]?.MemberNumber) {
+			seidrMapFlushDraw();
+		}
 		try {
-			if (seidrMapFrontReplay) {
-				seidrApplyMapSimplePose(args);
-				return next(args);
+			const naturalX = args[1];
+			if (seidrApplyMapSimplePose(args) && !seidrMapPendingDraw) {
+				// A left Pull moves right into the holder's tile. Drawing it on
+				// its own tile lets the holder's floor overwrite the lower body.
+				const shiftedRight = args[1] > naturalX;
+				const afterMember = shiftedRight ? null : seidrMapRightSeat(args[0]);
+				if (shiftedRight || afterMember != null) {
+					const saved = args.slice();
+					seidrMapPendingDraw = { afterMember, draw: () => next(saved) };
+					return;
+				}
 			}
-			if (seidrMapInGridDraw) {
-				// Capture Club's natural position; replay applies the pose once.
-				if (seidrMapHoldFrontCharacter(args)) return;
-				seidrApplyMapSimplePose(args);
-			}
-		} catch (e) { /* ignore */ }
-		return next(args);
+		} catch (e) { /* fall back to Club placement */ }
+		try {
+			return next(args);
+		} finally {
+			seidrMapFlushDraw();
+		}
 	});
 
 	Seidr.tryHook("ChatRoomLeave", "ChatRoomLeave", 4, function (args, next) {
@@ -762,7 +748,6 @@ Seidr._mapHolds = {
 	watchTick: seidrMapWatchTick,
 	applySimplePose: seidrApplyMapSimplePose,
 	poseContextOk: seidrMapPoseContextOk,
-	frontRank: seidrMapFrontRank,
 	reset: seidrResetMapHolds,
 	setInGridDraw: function (on: boolean) { seidrMapInGridDraw = !!on; },
 	setViewRect: function (rect: { Left: number; Top: number; Width: number; Height: number } | null) {

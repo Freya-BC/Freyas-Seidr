@@ -179,7 +179,7 @@ Controls Club / BCTweaks on-character thermometers and orgasm tracks.
 
 Empty **Font** uses **Preference → Graphics → Font**. Enter an installed system font name (e.g. `Comic Code`, `Georgia`). If that face is missing on this device, Club’s Graphics font is used instead.
 
-**Size** `0` or empty uses **Preference → Chat → Font Size**. Non-zero values use the same canvas scaling as Club (`base × min(canvasW, canvasH) / 1000`) on the **log and compose text only** — chat buttons and chrome keep Club sizing. Does not change canvas nicknames or menus.
+**Size** `0` or empty uses **Preference → Chat → Font Size**. Non-zero values use the same canvas scaling as Club (`base × min(canvasW, canvasH) / 1000`) on the **log and compose text only** — chat buttons and chrome keep Club sizing. Does not change canvas nicknames or menus. Club’s Reply Enter glyph stays on the Graphics font.
 
 Example with a custom face applied to action lines, chat, and emotes:
 

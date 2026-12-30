@@ -15,6 +15,13 @@ const STYLE_ID = "seidr-chat-font";
  */
 const TEXT_SELECTORS = "#TextAreaChatLog, #InputChat";
 
+/**
+ * Club draws Reply as the font glyph `↲` on `.chat-room-message-popup > button[name="reply"]`.
+ * Keep that chrome on the Graphics typeface so a custom chat font does not restyle Enter.
+ */
+const REPLY_GLYPH_SELECTORS =
+	'#TextAreaChatLog .chat-room-message-popup > button, #TextAreaChatLog .chat-room-message-popup > button::before';
+
 let resizeHooked = false;
 
 function clubFontFallback(): string {
@@ -66,7 +73,15 @@ export function seidrApplyChatFont(): void {
 	if (size) {
 		rules.push("  font-size: " + clubScaledPx(size) + "px !important;");
 	}
-	const css = TEXT_SELECTORS + " {\n" + rules.join("\n") + "\n}";
+	let css = TEXT_SELECTORS + " {\n" + rules.join("\n") + "\n}";
+	if (font) {
+		css +=
+			"\n" +
+			REPLY_GLYPH_SELECTORS +
+			" {\n  font-family: " +
+			clubFontFallback() +
+			" !important;\n}";
+	}
 	let el = document.getElementById(STYLE_ID) as HTMLStyleElement | null;
 	if (!el) {
 		el = document.createElement("style");
